@@ -129,6 +129,20 @@
       "label": "Artificial Analysis: Intelligence Index version and detailed evaluation",
       "url": "https://artificialanalysis.ai/evaluations/artificial-analysis-intelligence-index",
       "check_on_every_run": true
+    },
+    {
+      "category": "benchmarks",
+      "platform": "cross-platform",
+      "label": "Harbor: Terminal-Bench versioned submission metrics",
+      "url": "https://github.com/harbor-framework/terminal-bench/tree/main/leaderboard/submissions",
+      "check_on_every_run": true
+    },
+    {
+      "category": "benchmarks",
+      "platform": "cross-platform",
+      "label": "Artificial Analysis: Data API reference",
+      "url": "https://artificialanalysis.ai/data-api/docs/reference",
+      "check_on_every_run": true
     }
   ],
   "conditional_detail_sources": [

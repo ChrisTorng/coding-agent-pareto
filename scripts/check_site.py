@@ -18,6 +18,12 @@ from pathlib import Path as _Path
 assert any(c['version']=='5.0.1' and c['benchmark']=='AA Intelligence Index' for c in d['charts']), 'Missing current AA Intelligence v5.0.1'
 assert any(c['version']=='4.1' and c['benchmark']=='Terminal-Bench' for c in d['charts']), 'Missing independent TB 4.1'
 assert any(c.get('cost_unit')=='USD/full_submission_rounded' for c in d['charts']), 'TB total cost must not be reported as USD/task'
+trial_charts = [c for c in d['charts'] if c.get('cost_unit') == 'USD/trial']
+assert {platform for c in trial_charts for platform in c['platforms']} == {'Copilot','Kiro','Claude Code'}
+assert all(pt['cost'] == pt['total_cost_usd'] / pt['trial_count'] for c in trial_charts for pt in c['points'])
+gemini_models = {pt['model'] for c in trial_charts if c['platforms'] == ['Copilot'] for pt in c['points']}
+assert {'Gemini 4 Argon','Gemini 4 Carbon','Gemini 4 Hydrogen','Gemini 4 Neon'} <= gemini_models
+
 assert len(json.loads(_Path('copilot_pareto/terminal_bench/terminal_bench_v4_1_2026-11-20.json').read_text())['records'])==66
 assert len(json.loads(_Path('copilot_pareto/v5/intelligence_index_v5_0_1_2026-11-20.json').read_text())['rows'])==28
 assert len(json.loads(_Path('monitor/copilot_available_2026-11-20.json').read_text())['models'])==34

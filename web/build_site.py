@@ -273,6 +273,33 @@ for platform,allowed in verified_platforms.items():
           'cost_unit':'USD/full_submission_rounded','separate_agents':True,
           'coverage_note':'Raw official leaderboard includes '+str(len(tb41_snapshot['records']))+' entries; display filters to current models with nonzero reported cost',
           'points':tb_points,'zoom_max':3500})
+# Use the upstream submission aggregates for a separate average-cost-per-trial view.
+for snapshot_path in sorted((SRC/'terminal_bench').glob('terminal_bench_v4_1_submissions_*.json')):
+    snapshot=json.loads(snapshot_path.read_text(encoding='utf-8'))
+    date=snapshot['snapshot_date']
+    for platform,allowed in verified_platforms.items():
+        points=[]
+        for r in snapshot['records']:
+            if r['model'] not in allowed:
+                continue
+            total=num(r['total_cost_usd'])
+            trial_count=r['trial_count']
+            if total is None or total <= 0 or not trial_count:
+                continue
+            point=record_to_point(r['model'],r['provider'],r['effort'],num(r['resolution_rate_pct']),
+                total/trial_count,r['source_url'],r['agent'])
+            if point:
+                point.update(total_cost_usd=total, trial_count=trial_count, agent_version=r['agent_version'])
+                points.append(point)
+        if points:
+            charts.append({'id':f'{platform.lower().replace(" ", "_")}_terminal_bench_v4_1_per_trial_{date}',
+                'label':'Terminal-Bench 4.1 — cost per trial', 'benchmark':'Terminal-Bench 4.1 per trial',
+                'version':snapshot['version'], 'snapshot':date, 'platforms':[platform],
+                'cost_basis':'Reported API cost of the full submission divided by its recorded trial count. Harness is shown per point.',
+                'cost_unit':'USD/trial', 'separate_agents':True, 'points':points,
+                'coverage_note':f"{len(snapshot['records'])} explicitly versioned upstream submissions, filtered to supported models",
+                'submission_links':{'upstream':snapshot['source_url'], 'license':snapshot['license_url'],
+                    'leaderboard':snapshot['leaderboard_url'], 'snapshot_file':snapshot_path.name}})
 for c in charts:
  c.setdefault('platforms',['Copilot'])
  c.setdefault('cost_basis','Benchmark API estimate, USD/task')
@@ -292,6 +319,13 @@ def benchmark_sources(c):
                 source('Repository historical snapshot files',REPO+'/tree/main/copilot_pareto')]
     elif b=='DeepSWE':
         result=[source('GitHub Copilot benchmarks','https://benchmarks.github.com/')]
+    elif 'submission_links' in c:
+        links=c['submission_links']
+        return [source('Official Terminal-Bench 4.1 leaderboard',links['leaderboard']),
+                source('Harbor: versioned submission files',links['upstream']),
+                source('Harbor source license',links['license']),
+                source('Download exact submission metrics (JSON)',
+                       RAW+'/copilot_pareto/terminal_bench/'+links['snapshot_file'])]
     elif b=='Terminal-Bench':
         result=[source('GitHub Copilot benchmarks','https://benchmarks.github.com/'),
                 source('Terminal-Bench project','https://www.tbench.ai/')]
@@ -341,7 +375,7 @@ audit=json.loads((ROOT/'monitor/audit_2026-11-20.json').read_text(encoding='utf-
 D={'audit':{'snapshot_date':audit['snapshot_date'],'primary_total':audit['registry_primary_count'],
      'directly_checked':sum(1 for x in audit['source_checks'] if x['verified_this_run']),
      'limitations':audit['known_gaps'],'source':RAW+'/monitor/audit_2026-11-20.json'},
-   'generated_from':'Versioned Copilot Pareto repository snapshots','catalog':sorted(catalog.values(),key=lambda r:(r['provider'],r['model'])),'charts':charts,'static_charts':static,'promos':promos,'last_snapshot':'2026-11-20','repository':'https://github.com/ChrisTorng/coding-agent-pareto','platform_sources':PLATFORM_SOURCES,'data_update_mode':'frozen-reviewed-snapshots'}
+   'generated_from':'Versioned Copilot Pareto repository snapshots','catalog':sorted(catalog.values(),key=lambda r:(r['provider'],r['model'])),'charts':charts,'static_charts':static,'promos':promos,'last_snapshot':max(c['snapshot'] for c in charts),'repository':'https://github.com/ChrisTorng/coding-agent-pareto','platform_sources':PLATFORM_SOURCES,'data_update_mode':'frozen-reviewed-snapshots'}
 (DEST/'data.json').write_text(json.dumps(D,ensure_ascii=False,separators=(',',':')),encoding='utf-8')
 for name in ('index.html','app.js','style.css'):
     shutil.copy2(WEB/name,DEST/name)

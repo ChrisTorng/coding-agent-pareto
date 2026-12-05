@@ -31,17 +31,15 @@ Model availability is explicitly limited to the declared platform. Archived mode
 
 Optional local browser smoke test: `python scripts/browser_smoke.py` (requires Playwright and Chromium).
 
-`publish-site.yml` produces all four preserved Python/Matplotlib static white, English, two-panel charts plus the interactive site, and publishes `web/data.json` and `web/charts/` in this public repository. Every successful run also uploads a GitHub Actions Artifact. GitHub Pages is the target production host. The Pages deployment is required (a skipped or unsuccessful deployment must not be reported as a successful site release). The generated repository assets and reproducible artifact remain available for the migration fallback.
+`publish-site.yml` produces all four preserved Python/Matplotlib static white, English, two-panel charts plus the interactive site, and publishes `web/data.json` and `web/charts/` in this public repository. Every successful run also uploads a GitHub Actions Artifact. GitHub Pages is the sole production host. The Pages deployment is required (a skipped or unsuccessful deployment must not be reported as a successful site release). The generated repository assets and reproducible artifact remain available for source provenance and reproducibility.
 
-### GitHub Pages cutover
+### Production hosting (2026-12-05)
 
-1. In [Settings → Pages](https://github.com/ChrisTorng/coding-agent-pareto/settings/pages), set Build and deployment → Source to **GitHub Actions**.
-2. Run [Publish Interactive Pareto Website](https://github.com/ChrisTorng/coding-agent-pareto/actions/workflows/publish-site.yml). Verify the build and deploy jobs both succeed and the initial Pages site at https://christorng.github.io/coding-agent-pareto/ loads its HTML, JavaScript, CSS, data.json and chart images.
-3. In Settings → Pages, save Custom domain `coding-agent-pareto.christorng.idv.tw` (verify domain ownership in account settings if necessary). No CNAME file is required for an Actions deployment.
-4. In Cloudflare, detach only the matching Worker Custom Domain (the automatically managed DNS record is read-only). Immediately create a DNS-only CNAME `coding-agent-pareto` → `christorng.github.io` in the `christorng.idv.tw` zone. Do not change the apex domain or other sites. Keep the Worker script for rollback until HTTPS and all site resources are verified.
-5. Confirm the Pages DNS check, enable Enforce HTTPS, and verify the existing production URL, data freshness, chart rendering and downloads. Remove the obsolete Worker only after the successful cutover; until then the previous Worker remains the production fallback.
-
-The monitor's source collection, snapshots and publishing trigger remain unchanged; edits to `monitor/**` now also trigger the site workflow. No Cloudflare token or runtime API is needed for routine Pages deployment.
+- GitHub Pages: [Settings → Pages](https://github.com/ChrisTorng/coding-agent-pareto/settings/pages), Source: GitHub Actions, custom domain: `coding-agent-pareto.christorng.idv.tw`.
+- Cloudflare DNS only: CNAME `coding-agent-pareto` → `christorng.github.io`, proxy disabled, automatic TTL.
+- The former Worker custom domain and Worker script have been removed; no Cloudflare runtime, API token or Worker deployment is required.
+- [Publish Interactive Pareto Website](https://github.com/ChrisTorng/coding-agent-pareto/actions/workflows/publish-site.yml) builds and deploys the static site. Verify both jobs succeed, then validate HTTPS, the public dataset and the rendered interactive plot. Retain historical benchmark snapshots and the four approved charts.
+- The monitor's source collection and snapshots remain unchanged; edits to `monitor/**` also trigger the site workflow.
 
 ## 2026-11-18 interactive controls and source provenance
 

@@ -7,7 +7,9 @@ on:
     paths:
       - 'web/**'
       - 'copilot_pareto/**'
+      - 'monitor/**'
       - 'scripts/check_site.py'
+      - 'scripts/verify_ci_outputs.py'
       - '.github/workflows/publish-site.yml'
 
 permissions:
@@ -21,8 +23,6 @@ concurrency:
 
 jobs:
   build:
-    outputs:
-      pages_enabled: ${{ steps.pages_status.outputs.enabled }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -57,26 +57,17 @@ jobs:
             git commit -m "Update browser dataset and approved charts [skip ci]"
             git push
           fi
-      - name: Configure Pages (optional until Pages is enabled in repository Settings)
-        id: pages_setup
-        continue-on-error: true
-        uses: actions/configure-pages@v5
-      - name: Pages availability
-        id: pages_status
-        run: echo "enabled=${{ steps.pages_setup.outcome == 'success' }}" >> "$GITHUB_OUTPUT"
-      - name: Upload Pages artifact
-        if: steps.pages_setup.outcome == 'success'
-        uses: actions/upload-pages-artifact@v4
-        with:
-          path: dist/site
       - name: Upload reproducible website bundle
         uses: actions/upload-artifact@v4
         with:
           name: interactive-site-and-charts-${{ github.run_number }}
           path: dist/site/
           retention-days: 90
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: dist/site
   deploy:
-    if: needs.build.outputs.pages_enabled == 'true'
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -84,6 +75,8 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - name: Configure GitHub Pages (required)
+        uses: actions/configure-pages@v5
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4

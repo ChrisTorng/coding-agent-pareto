@@ -2,6 +2,8 @@
 No licensed or actual private dataset is used by public CI."""
 from pathlib import Path
 import json
+import math
+import xml.etree.ElementTree as ET
 from playwright.sync_api import sync_playwright
 root=Path('site')
 data=json.loads((root/'data.json').read_text())
@@ -10,6 +12,28 @@ c=json.loads(json.dumps(data['charts'][0]))
 c.update(id='synthetic_private_test',benchmark='AA Intelligence Index',version='0.0-test',label='Synthetic test benchmark',snapshot='2099-01-01')
 private['charts'].append(c)
 data['locked_charts'].append({k:c[k] for k in ('id','benchmark','version','snapshot','platforms')}|{'models':[{'provider':'Synthetic Vendor','model':'Synthetic Model'}]})
+# Check the icon geometry independently of rendering and browser size.
+ns={'s':'http://www.w3.org/2000/svg'}
+icon_tree=ET.parse(root/'pareto-sweet-spot-v4.svg')
+group=icon_tree.find('s:g',ns)
+assert group.get('stroke-linecap')=='round'
+assert float(group.get('stroke-width'))==2.6
+dash,gap=map(float,group.get('stroke-dasharray').split())
+assert 3*dash+2*gap==100
+assert gap*6*math.pi/100>2.6
+arcs=group.findall('s:path',ns)
+assert len(arcs)==3
+ends=[]
+for a in arcs:
+    tokens=a.get('d').replace('M','').replace('A',' ').split()
+    x,y,rx,ry,rotation,large,sweep,X,Y=map(float,tokens)
+    assert rx==ry==18 and rotation==large==0 and sweep==1
+    assert math.isclose(math.hypot(X-x,Y-y),18)
+    assert X>x and Y<y and a.get('pathLength')=='100'
+    ends.append(((x,y),(X,Y)))
+assert ends[2][0]==ends[0][1]
+assert ends[2][1]==ends[1][1]
+assert [a.get('class') for a in arcs]==['pareto','pareto','sweet']
 host='https://coding-agent-pareto.christorng.idv.tw/'
 with sync_playwright() as pw:
     browser=pw.chromium.launch()
@@ -27,7 +51,7 @@ with sync_playwright() as pw:
                         r.fulfill(status=401,body='Unauthorized')
                 elif path=='api/private/login':
                     r.fulfill(status=401,body='Login mock')
-                elif path in ('','app.js','style.css','data.json','favicon.svg','pareto-frontier-v2.svg','pareto-sweet-spot-v3.svg'):
+                elif path in ('','app.js','style.css','data.json','favicon.svg','pareto-frontier-v2.svg','pareto-sweet-spot-v3.svg','pareto-sweet-spot-v4.svg'):
                     file=root/(path or 'index.html')
                     r.fulfill(status=200,body=json.dumps(data) if path=='data.json' else file.read_text(),content_type={'html':'text/html','js':'text/javascript','css':'text/css','json':'application/json','svg':'image/svg+xml'}[file.suffix[1:]])
                 else:
@@ -88,9 +112,9 @@ with sync_playwright() as pw:
             assert page.locator('.brand').evaluate("e=>getComputedStyle(e).textDecorationLine")=='none'
             assert page.locator('.brand .mark').get_attribute('src')==page.locator('link[rel=icon]').get_attribute('href')
             assert page.locator('.brand .mark').evaluate("e=>e.complete&&e.naturalWidth>0")
-            icon=(root/'pareto-sweet-spot-v3.svg').read_text()
+            icon=(root/'pareto-sweet-spot-v4.svg').read_text()
             assert '#20b2a4' in icon and '#ffce65' in icon and 'stroke-dasharray' in icon
-            assert page.locator('link[rel=icon]').get_attribute('href')=='./pareto-sweet-spot-v3.svg'
+            assert page.locator('link[rel=icon]').get_attribute('href')=='./pareto-sweet-spot-v4.svg'
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth+1')
             assert not errors,errors
             page.close()

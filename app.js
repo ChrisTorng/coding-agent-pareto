@@ -29,7 +29,7 @@ function eligibleScoredKeys(){
 function publiclyScored(m){return Boolean(publicDB?.charts.some(c=>c.platforms?.includes(platform)&&c.points.some(p=>key(p)===key(m))));}
 function privateCatalogEntry(m){if(!privateView)return false;const pub=publicDB.catalog.find(x=>key(x)===key(m));const a=m.platforms?.[platform],b=pub?.platforms?.[platform];return !publiclyScored(m)||!b||JSON.stringify(a?.rate)!==JSON.stringify(b.rate)||a?.status!==b.status;}
 function catalogs(){const keys=eligibleScoredKeys();return db.catalog.filter(m=>m.platforms?.[platform]&&keys.has(key(m)));}
-function charts(){return db.charts.filter(c=>c.platforms?.includes(platform));}
+function charts(){const all=privateView?db.charts:[...db.charts,...(publicDB.locked_charts||[]).map(c=>({...c,private:true,locked:true,points:[],label:`${c.benchmark} v${c.version}`}))];return all.filter(c=>c.platforms?.includes(platform));}
 function chart(){return charts().find(c=>c.id===chartId)||charts()[0];}
 function scored(){return chart().points.filter(p=>chosen.has(key(p)));}
 function visible(){
@@ -37,7 +37,7 @@ function visible(){
  return base.filter(p=>(pointMode==='all'||unique.has(p))&&p.cost>=bounds.xmin-1e-8&&p.cost<=bounds.xmax+1e-8&&p.score>=bounds.ymin-1e-8&&p.score<=bounds.ymax+1e-8);
 }
 function latestChart(list){return [...list].sort((a,b)=>String(b.snapshot).localeCompare(String(a.snapshot))||String(b.version).localeCompare(String(a.version)))[0]}
-function defaultChart(){const list=charts();return latestChart(list.filter(c=>c.benchmark==='AA Intelligence Index'))||latestChart(list.filter(c=>c.benchmark===list[0]?.benchmark))}
+function defaultChart(){const list=charts().filter(c=>!c.locked);return latestChart(list.filter(c=>c.benchmark==='AA Intelligence Index'))||latestChart(list.filter(c=>c.benchmark===list[0]?.benchmark))||latestChart(charts())}
 function setAutoRangeFromSelection(){rangeReset();}
 function numericEquals(a,b){return Math.abs(a-b)<=Math.max(1e-6,Math.abs(b)*1e-6)}
 const preferenceKey='coding-agent-pareto.sidebar.v1';
@@ -56,6 +56,7 @@ function writeQuery(){
  if(platform!==defaultPlatform)q.set('agent',platform);
  if(c.benchmark!==defaultForPlatform?.benchmark)q.set('benchmark',c.benchmark);
  if(c.id!==latestChart(charts().filter(x=>x.benchmark===c.benchmark))?.id)q.set('snapshot',c.id);
+ if(c.locked){const qs=q.toString();history.replaceState(null,'',location.pathname+(qs?'?'+qs:'')+location.hash);return;}
  if(costScale!=='linear')q.set('scale',costScale);
  if(labelMode!=='on')q.set('labels','off');
  if(rangeMode!=='pareto')q.set('range',rangeMode);
@@ -80,6 +81,7 @@ function restoreQuery(q){
  paretoLabelsOnly=q.get('paretoLabels')==='1';$('pareto-labels').checked=paretoLabelsOnly;
  sweetSpotEnabled=q.get('sweetSpot')==='1';
  rangeReset();
+ if(chart().locked){renderAll();writeQuery();return;}
  for(const side of ['min','max'])for(const a of ['x','y']){
   const field=a+side,v=Number(q.get(field));if(!q.has(field)||!Number.isFinite(v))continue;
   bounds[field]=Math.max(limits[a+'min'],Math.min(limits[a+'max'],v));
@@ -104,6 +106,7 @@ function logFloor(){
  return Math.max(0.000001,Math.min(...all.map(p=>p.cost))*.93);
 }
 function rangeReset(){
+ if(chart().locked){limits={xmin:costScale==='log'?.001:0,xmax:1,ymin:0,ymax:100};bounds={...limits};autoBounds={...bounds};return;}
  const all=chart().points;const selected=scored();
  const costs=all.map(p=>p.cost).filter(x=>x>0),scores=all.map(p=>p.score);
  const costHigh=Math.max(1,...costs),scoreLow=Math.min(...scores),scoreHigh=Math.max(...scores);
@@ -173,23 +176,23 @@ function choosePlatform(name,skipQuery=false){if(!db||!['Copilot','Kiro','Claude
  document.querySelectorAll('.platform-btn').forEach(b=>{b.classList.toggle('active',b.dataset.platform===platform);b.setAttribute('aria-pressed',b.dataset.platform===platform?'true':'false');});
  $('platform-full').value=platform;$('platform-heading').textContent=platform==='Copilot'?'GitHub Copilot':platform;
  chartId=defaultChart().id;renderBenchmarkOptions();rangeReset();renderAll();if(!skipQuery)writeQuery();requestAnimationFrame(()=>{$('filters').scrollTop=sidebarScroll});}
-function renderTree(){const host=$('providers'),s=$('model-search').value.trim().toLowerCase(),oldScroll=$('filters').scrollTop;
- let prs=[...new Set(catalogs().map(m=>m.provider))].sort((a,b)=>a.localeCompare(b));
- host.replaceChildren(...prs.filter(pr=>{const models=catalogs().filter(m=>m.provider===pr);return !s||pr.toLowerCase().includes(s)||models.some(m=>m.model.toLowerCase().includes(s))}).map(pr=>{
-  const models=catalogs().filter(m=>m.provider===pr).sort((a,b)=>a.model.localeCompare(b.model));const sel=models.filter(m=>chosen.has(key(m))).length;
+function renderTree(){const locked=Boolean(chart()?.locked);const treeModels=locked?chart().models.map(m=>({...m,country:publicDB.catalog.find(x=>key(x)===key(m))?.country||'—'})):catalogs();const host=$('providers'),s=$('model-search').value.trim().toLowerCase(),oldScroll=$('filters').scrollTop;
+ let prs=[...new Set(treeModels.map(m=>m.provider))].sort((a,b)=>a.localeCompare(b));
+ host.replaceChildren(...prs.filter(pr=>{const models=treeModels.filter(m=>m.provider===pr);return !s||pr.toLowerCase().includes(s)||models.some(m=>m.model.toLowerCase().includes(s))}).map(pr=>{
+  const models=treeModels.filter(m=>m.provider===pr).sort((a,b)=>a.model.localeCompare(b.model));const sel=locked?0:models.filter(m=>chosen.has(key(m))).length;
   const country=models[0]?.country||'Unknown';const section=document.createElement('section');section.className='company';
   const head=document.createElement('div');head.className='company-head';
   const exp=document.createElement('button');exp.className='expand';exp.type='button';exp.textContent=expanded.has(pr)?'▾':'▸';exp.setAttribute('aria-label','Expand '+pr);exp.addEventListener('click',()=>{expanded.has(pr)?expanded.delete(pr):expanded.add(pr);renderTree()});
-  const chk=document.createElement('input');chk.type='checkbox';chk.checked=sel===models.length;chk.indeterminate=sel>0&&sel<models.length;chk.setAttribute('aria-label','All models for '+pr);chk.addEventListener('change',()=>{models.forEach(m=>chk.checked?chosen.add(key(m)):chosen.delete(key(m)));saveExclusions();rangeReset();renderAll();writeQuery()});
+  const chk=document.createElement('input');chk.type='checkbox';chk.disabled=locked;chk.checked=sel===models.length;chk.indeterminate=sel>0&&sel<models.length;chk.setAttribute('aria-label','All models for '+pr);chk.addEventListener('change',()=>{models.forEach(m=>chk.checked?chosen.add(key(m)):chosen.delete(key(m)));saveExclusions();rangeReset();renderAll();writeQuery()});
   const name=document.createElement('span');name.className='company-name';name.textContent=pr;
   const countryTag=document.createElement('span');countryTag.className='country';countryTag.textContent=country;
   const count=document.createElement('span');count.className='company-count';count.textContent=sel+'/'+models.length;
   head.append(exp,chk,name,countryTag,count);section.append(head);
   const children=document.createElement('div');children.className='children';children.hidden=!(expanded.has(pr)||Boolean(s));
-  for(const m of models.filter(m=>!s||pr.toLowerCase().includes(s)||m.model.toLowerCase().includes(s))){const row=document.createElement('label');row.className='child';const cb=document.createElement('input');cb.type='checkbox';cb.checked=chosen.has(key(m));cb.setAttribute('aria-label','Model '+m.model);cb.addEventListener('change',()=>{cb.checked?chosen.add(key(m)):chosen.delete(key(m));saveExclusions();rangeReset();renderAll();writeQuery()});const title=document.createElement('span');title.textContent=(privateCatalogEntry(m)?'🔒 ':'')+m.model;title.title=privateCatalogEntry(m)?m.model+' · Private view only or additional details':m.model;row.append(cb,title);children.append(row)}
+  for(const m of models.filter(m=>!s||pr.toLowerCase().includes(s)||m.model.toLowerCase().includes(s))){const row=document.createElement('label');row.className='child';const cb=document.createElement('input');cb.type='checkbox';cb.disabled=locked;cb.checked=!locked&&chosen.has(key(m));cb.setAttribute('aria-label','Model '+m.model);cb.addEventListener('change',()=>{cb.checked?chosen.add(key(m)):chosen.delete(key(m));saveExclusions();rangeReset();renderAll();writeQuery()});const title=document.createElement('span');title.textContent=((locked||privateCatalogEntry(m))?'🔒 ':'')+m.model;title.title=(locked||privateCatalogEntry(m))?m.model+' · Private view only or additional details':m.model;row.append(cb,title);children.append(row)}
   section.append(children);return section;
  }));
- $('filter-total').textContent=chosen.size+'/'+catalogs().length;
+ $('filter-total').textContent=locked?'🔒':chosen.size+'/'+treeModels.length;
  $('filters').scrollTop=oldScroll;
 }
 function svg(tag,attrs={},parent){const e=document.createElementNS($ns,tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,String(v));if(parent)parent.append(e);return e}
@@ -391,10 +394,30 @@ function renderTables(points){const sorted=[...points].sort((a,b)=>a.cost-b.cost
   let price=r.credits_multiplier!=null?'×'+r.credits_multiplier+' credits':r.input!=null&&r.output!=null?money(r.input)+' / '+money(r.output):'—';let promo=(r.promo_end?'until '+r.promo_end:'')+(r.tier==='promotional'?' · Promo':'');
   if(!promo)promo=info.status||'—';for(const val of [m.provider+' · '+m.country,(privateCatalogEntry(m)?'🔒 ':'')+m.model,scoredKeys.has(key(m))?(chart().private?'🔒 Scored':'Scored'):'No score',price,promo]){const td=document.createElement('td');td.textContent=val;tr.append(td)}return tr}));$('catalog-meta').textContent=models.length+' models';
 }
-function renderContent(){if(!db)return;const ps=visible(),c=chart();graph(ps);$('point-count').textContent=`${ps.length} / ${scored().length} scored points visible`;$('axis-summary').textContent=`${money(bounds.xmin)}–${money(bounds.xmax)} (${costScale}) · ${pct(bounds.ymin)}–${pct(bounds.ymax)}%`;renderTables(ps);
+function renderContent(){if(!db)return;const c=chart();if(c.locked){renderLockedContent(c);return;}const ps=visible();graph(ps);$('point-count').textContent=`${ps.length} / ${scored().length} scored points visible`;$('axis-summary').textContent=`${money(bounds.xmin)}–${money(bounds.xmax)} (${costScale}) · ${pct(bounds.ymin)}–${pct(bounds.ymax)}%`;renderTables(ps);
  $('cost-axis-label').textContent=`${costLabel(c)} (USD)`;
  $('cost-table-label').textContent=costLabel(c);
  const src=c.cost_basis||'Benchmark task cost';$('platform-note').textContent=c.cost_unit==='USD/trial'?src:c.cost_unit==='USD/full_submission_rounded'?'Terminal-Bench v4.1: official full-run cost rounded to $100; NOT USD/task. Agent may differ from selected platform.':(platform==='Kiro'?'Kiro credits are model multipliers; plotted task costs use benchmark reference estimates.':platform==='Claude Code'?'Claude Code uses Anthropic models; plotted costs are AA benchmark estimates.':'Benchmark USD/task estimates; Fusion discount applied to available scored variants.')+' · '+src;
+}
+function setLockedControls(locked){
+ $('chart-card').classList.toggle('locked-chart',locked);
+ for(const e of document.querySelectorAll('.axis-x input,.axis-y input,.range-grip,input[name="cost-scale"],#label-mode,#range-mode,#point-mode,#pareto-labels,#reset-range,#select-all,#exclude-china,#export-kind,#export-action'))e.disabled=locked;
+ $('mobile-legend').disabled=locked;
+ if(locked)for(const a of ['x','y'])for(const side of ['min','max']){$(a+'-'+side+'-value').value='';const g=$(a+'-'+side+'-grip');for(const k of ['aria-valuemin','aria-valuemax','aria-valuenow','aria-valuetext'])g.removeAttribute(k)}
+ else syncAxisInputs();
+}
+function renderLockedContent(c){
+ hideTip();const host=$('chart-area');host.replaceChildren();
+ const box=document.createElement('div');box.className='locked-message';box.id='locked-message';
+ const title=document.createElement('strong');title.textContent='🔒 Sign in to view benchmark data';
+ const text=document.createElement('span');text.textContent='Model availability is shown below. Scores and costs are private.';
+ const button=document.createElement('button');button.type='button';button.id='unlock-chart';button.className='subtle';button.textContent=privateDB?'Show private':'Sign in';button.onclick=()=>privateDB?$('public-only').click():$('private-login').click();
+ box.append(title,text);if(location.hostname==='coding-agent-pareto.christorng.idv.tw')box.append(button);host.append(box);
+ const legend=$('chart-legend');legend.replaceChildren();
+ function section(title,items,model){const group=document.createElement('span');group.className='legend-section';const b=document.createElement('b');b.textContent=title;group.append(b);for(const m of items){const e=document.createElement('span');e.className='legend-item locked-legend-item';e.setAttribute('aria-disabled','true');e.title='Sign in to view data';if(model){const sw=document.createElement('i');sw.style.background=baseColor(m);e.append(sw)}else{const sample=document.createElementNS($ns,'svg');sample.setAttribute('viewBox','0 0 28 28');const shape=vendorShape(m.provider);if(shape==='circle')svg('circle',{cx:14,cy:14,r:8,fill:baseColor(m)},sample);else svg('path',{d:markerPath(shape,14,14,9),fill:baseColor(m)},sample);e.append(sample)}e.append(document.createTextNode('🔒 '+(model?m.model:m.provider)));group.append(e)}legend.append(group)}
+ section('Vendors',[...new Map(c.models.map(m=>[m.provider,m])).values()],false);section('Models',c.models,true);
+ $('point-count').textContent='🔒 Login required';$('axis-summary').textContent='';$('cost-axis-label').textContent='Cost (USD)';$('cost-table-label').textContent='Cost';
+ $('rows').replaceChildren();$('catalog-rows').replaceChildren();$('table-meta').textContent='Sign in to view values';$('catalog-meta').textContent='Sign in to view data';$('platform-note').textContent='';$('chart-meta').textContent=c.snapshot+' · '+c.label+' · Login required';
 }
 function renderBenchmarkOptions(){
  const benchmarks=[...new Set(charts().map(c=>c.benchmark))];const sel=$('benchmark-picker');sel.replaceChildren();
@@ -424,11 +447,11 @@ function renderSources(){const c=chart(),bs=$('benchmark-sources'),ps=$('pricing
   ps.append(note,sourceLink({label:'Reviewed changes',url:review.url}));
  }
 }
-function renderAll(){if(!db)return;renderTree();const c=chart();$('private-badge').hidden=!c.private;$('private-chart-badge').hidden=!c.private;$('chart-title').textContent=c.id.includes('_aa_free_')?`${c.benchmark} v${c.version}`:c.label;$('chart-title').title=c.label;$('benchmark-picker').value=c.benchmark;$('snapshot-picker').value=c.id;$('chart-meta').textContent=c.snapshot+' · '+c.label+' · '+c.points.length+' scored records in this snapshot'+(c.coverage_note?' · '+c.coverage_note:'')+(c.id.includes('_aa_free_')&&db.aa_free_coverage?.public_methodology?' · Official methodology v'+db.aa_free_coverage.public_methodology.version+' (reviewed '+db.aa_free_coverage.public_methodology.reviewed_on+'); API patch version not verified.':'');
+function renderAll(){if(!db)return;const c=chart();setLockedControls(Boolean(c.locked));renderTree();$('private-badge').hidden=!c.private;$('private-chart-badge').hidden=!c.private;$('chart-title').textContent=c.id.includes('_aa_free_')?`${c.benchmark} v${c.version}`:c.label;$('chart-title').title=c.label;$('benchmark-picker').value=c.benchmark;$('snapshot-picker').value=c.id;$('chart-meta').textContent=c.snapshot+' · '+c.label+' · '+c.points.length+' scored records in this snapshot'+(c.coverage_note?' · '+c.coverage_note:'')+(c.id.includes('_aa_free_')&&db.aa_free_coverage?.public_methodology?' · Official methodology v'+db.aa_free_coverage.public_methodology.version+' (reviewed '+db.aa_free_coverage.public_methodology.reviewed_on+'); API patch version not verified.':'');
  const promos=platform==='Copilot'?db.promos:[];$('promo-line').textContent=promos.length?promos.map(x=>`${x.label}: ${x.discount} until ${x.until}`).join(' · '):platform==='Kiro'?'Kiro official credit multipliers shown in model catalog.':'Claude Code official API rates shown in model catalog.';
  const original=db.static_charts?.[c.id];for(const opt of $('export-kind').options)if(opt.value.startsWith('original'))opt.disabled=!original?.[opt.value.split('-')[1]];
  if(!original&&$('export-kind').value.startsWith('original'))$('export-kind').value='view-png';
- $('asset-links').replaceChildren();if(original){for(const ext of ['png','svg']){let a=document.createElement('a');a.href=original[ext];a.textContent='Original two-panel '+ext.toUpperCase();a.target='_blank';a.rel='noopener';$('asset-links').append(a)}}let gha=document.createElement('a');gha.href='https://github.com/ChrisTorng/coding-agent-pareto/actions';gha.textContent='GHA artifacts';gha.target='_blank';gha.rel='noopener';$('asset-links').append(gha);
+ $('asset-links').replaceChildren();if(original){for(const ext of ['png','svg']){let a=document.createElement('a');a.href=original[ext];a.textContent='Original two-panel '+ext.toUpperCase();a.target='_blank';a.rel='noopener';$('asset-links').append(a)}}let gha=document.createElement('a');gha.href='https://github.com/ChrisTorng/coding-agent-pareto-public/actions';gha.textContent='GHA artifacts';gha.target='_blank';gha.rel='noopener';$('asset-links').append(gha);
  renderSources();if(platform==='Copilot'&&c.id==='aa_coding_agent_v21'){const shortcut=document.createElement('button');shortcut.textContent='Fusion Standard / High / Max → DeepSWE';shortcut.type='button';shortcut.className='subtle';shortcut.onclick=()=>setChart('fusion_deepswe_11');$('asset-links').prepend(shortcut)}renderContent();}
 function setChart(id,skipQuery=false){if(!charts().some(c=>c.id===id))return;chartId=id;renderSnapshotOptions();rangeReset();renderAll();if(!skipQuery)writeQuery()}
 function save(blob,name){const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),5000)}
@@ -437,7 +460,7 @@ function svgText(){let root=$('chart-area').querySelector('svg');if(!root)return
  clearSeries(copy);copy.querySelectorAll('.point-hit,.frontier-hit,.sweet-hit').forEach(e=>e.remove());copy.querySelectorAll('.svg-point').forEach(e=>e.setAttribute('stroke',plot));
  style.textContent=`.label-leader{pointer-events:none}.effort-connector{fill:none;stroke-width:1.6;stroke-opacity:.53}.svg-panel{fill:${plot};stroke:${border}}.svg-grid{stroke:${grid};stroke-width:1}.svg-label{font:${mobileLayout.matches?11:13}px 'Segoe UI',Arial,sans-serif;paint-order:stroke;stroke:${plot};stroke-width:3px;stroke-linejoin:round}.svg-tick{font:15px Arial;fill:${tick}}.svg-axislabel{font:17px Arial;fill:${tick}}.svg-frontier{stroke:#20b2a4;stroke-width:3;stroke-dasharray:8 5;fill:none} .svg-sweet{fill:none;stroke:${sweetColor};stroke-width:4;stroke-linecap:round;stroke-linejoin:round}.svg-point.sweet-member{stroke:${sweetColor};stroke-width:1.8}.sweet-emphasis .svg-frontier{opacity:.65}.sweet-emphasis .effort-connector{opacity:.35}.sweet-emphasis .svg-point:not(.sweet-member),.sweet-emphasis .svg-label:not(.sweet-member),.sweet-emphasis .label-leader:not(.sweet-member){opacity:.55}.sweet-emphasis .svg-point.sweet-member{stroke:${sweetColor};stroke-width:2.4}.sweet-emphasis .svg-label.sweet-member{font-weight:800}.sweet-emphasis .label-leader.sweet-member{stroke-width:1.2;stroke-opacity:1}`;
  copy.insertBefore(style,copy.firstChild);copy.setAttribute('xmlns',$ns);return new XMLSerializer().serializeToString(copy)}
-async function exportFile(){const k=$('export-kind').value,c=chart();if(k.startsWith('original')){let file=db.static_charts?.[c.id]?.[k.split('-')[1]];if(file){const a=document.createElement('a');a.href=file;a.download=file.split('/').pop();document.body.append(a);a.click();a.remove()}return}
+async function exportFile(){const k=$('export-kind').value,c=chart();if(c.locked)return;if(k.startsWith('original')){let file=db.static_charts?.[c.id]?.[k.split('-')[1]];if(file){const a=document.createElement('a');a.href=file;a.download=file.split('/').pop();document.body.append(a);a.click();a.remove()}return}
  if(k==='view-csv'){const fields=['provider','country','model','effort','score','cost','base_cost','discount','harness','source'];if(c.cost_unit==='USD/trial')fields.push('cost_unit','trial_count','total_cost_usd','agent_version');const escCsv=v=>'"'+String(v??'').replaceAll('"','""')+'"';let csv=[fields.join(','),...visible().map(p=>fields.map(f=>escCsv(f==='cost_unit'?c.cost_unit:p[f])).join(','))].join('\r\n');save(new Blob([csv],{type:'text/csv;charset=utf-8'}),c.id+(c.private?'-private':'')+'-visible.csv');return}
  const serialized=svgText();if(!serialized)return;if(k==='view-svg'){save(new Blob([serialized],{type:'image/svg+xml'}),c.id+(c.private?'-private':'')+'-visible.svg');return}
  const url=URL.createObjectURL(new Blob([serialized],{type:'image/svg+xml'}));const image=new Image();try{await new Promise((res,rej)=>{image.onload=res;image.onerror=rej;image.src=url});const canvas=document.createElement('canvas');canvas.width=2880;canvas.height=1470;const ctx=canvas.getContext('2d');const bg=getComputedStyle(document.documentElement).getPropertyValue('--plot').trim()||'#fff';ctx.fillStyle=bg;ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(image,0,0,canvas.width,canvas.height);const png=await new Promise(res=>canvas.toBlob(res,'image/png'));if(png)save(png,c.id+(c.private?'-private':'')+'-visible.png')}finally{URL.revokeObjectURL(url)}}
@@ -455,7 +478,7 @@ function attachEvents(){
  $('point-mode').addEventListener('change',e=>{pointMode=e.target.checked?'pareto':'all';renderContent();writeQuery()});
  $('model-search').addEventListener('input',renderTree);
  $('collapse-all').addEventListener('click',()=>{expanded.clear();renderTree()});
- $('expand-all').addEventListener('click',()=>{expanded=new Set(catalogs().map(m=>m.provider));renderTree()});
+ $('expand-all').addEventListener('click',()=>{expanded=new Set((chart().locked?chart().models:catalogs()).map(m=>m.provider));renderTree()});
  function changeSelection(){saveExclusions();rangeReset();renderAll();writeQuery()}
  $('select-all').addEventListener('click',()=>{chosen=new Set(catalogs().map(key));changeSelection()});
  $('exclude-china').addEventListener('click',()=>{chosen=new Set(catalogs().filter(m=>m.country!=='CN').map(key));changeSelection()});
@@ -473,7 +496,7 @@ function attachEvents(){
 async function main(){try{
  const res=await fetch('./data.json',{cache:'no-store'});if(!res.ok)throw Error('HTTP '+res.status);
  publicDB=await res.json();db=publicDB;if(!db.catalog?.length||!db.charts?.length)throw Error('Missing catalog data');
- attachEvents();const q=new URLSearchParams(location.search);
+ attachEvents();let q=new URLSearchParams(location.search);try{const pending=sessionStorage.getItem('pareto-login-view');if(pending&&!q.size){q=new URLSearchParams(pending);sessionStorage.removeItem('pareto-login-view')}}catch{}
  setupPrivateAccess();
  choosePlatform(['Copilot','Kiro','Claude Code'].includes(q.get('agent'))?q.get('agent'):'Copilot',true);
  restoreQuery(q);
@@ -484,7 +507,7 @@ async function setupPrivateAccess(){
  // No authentication redirect on anonymous page load.
  const live=location.hostname==='coding-agent-pareto.christorng.idv.tw';
  if(!live){login.hidden=true;return}
- login.onclick=()=>{if(privateDB){if(privateView)selectView(false);privateDB=null;location.href='/cdn-cgi/access/logout';return}location.href='/api/private/login'};
+ login.onclick=()=>{if(privateDB){if(privateView)selectView(false);privateDB=null;location.href='/cdn-cgi/access/logout';return}try{if(chart()?.locked)sessionStorage.setItem('pareto-login-view',location.search)}catch{}location.href='/api/private/login'};
  function selectView(on,initial=false){const q=new URLSearchParams(location.search);const prev=chart()?.id;privateView=on;db=on?privateDB:publicDB;scoredModelCache.clear();choosePlatform(platform,true);if(initial){restoreQuery(q);}else if(charts().some(c=>c.id===prev))setChart(prev,true);writeQuery();toggle.textContent=on?'Public only':'Show private';}
  toggle.onclick=()=>selectView(!privateView);
  try{const r=await fetch('/api/private/data',{credentials:'same-origin',cache:'no-store',redirect:'manual'});if(!r.ok||!r.headers.get('content-type')?.includes('application/json'))return;const d=await r.json();if(!Array.isArray(d.charts)||!Array.isArray(d.catalog))return;const publicIds=new Set(publicDB.charts.map(c=>c.id));d.charts=[...publicDB.charts,...d.charts.filter(c=>!publicIds.has(c.id)).map(c=>({...c,private:true}))];d.static_charts={};privateDB=d;login.textContent='🔓';login.title='Sign out';login.setAttribute('aria-label','Sign out');toggle.hidden=false;selectView(true,true);}

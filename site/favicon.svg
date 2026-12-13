@@ -1,4 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-<style>path{stroke:#087b86}@media(prefers-color-scheme:dark){path{stroke:#6bd1de}}</style>
-<path d="M3 28 C6 14 14 5 29 4" fill="none" stroke-width="3.4" stroke-linecap="round"/>
+  <title>Pareto frontier and Sweet Spot</title>
+  <style>
+    .sweet { stroke:#a96d00; }
+    @media (prefers-color-scheme:dark) { .sweet { stroke:#ffce65; } }
+  </style>
+  <g fill="none" stroke="#20b2a4" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="3 2">
+    <path d="M3 28 Q5 20 12 19 Q14 18.7 17 18.7"/>
+    <path d="M17 18.7 Q19 8 25 6 Q27 5.5 29 5.5"/>
+  </g>
+  <path class="sweet" d="M12 19 L25 6" fill="none" stroke-width="3.4" stroke-linecap="round"/>
 </svg>

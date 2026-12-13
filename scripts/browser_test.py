@@ -27,7 +27,7 @@ with sync_playwright() as pw:
                         r.fulfill(status=401,body='Unauthorized')
                 elif path=='api/private/login':
                     r.fulfill(status=401,body='Login mock')
-                elif path in ('','app.js','style.css','data.json','favicon.svg','pareto-frontier-v2.svg'):
+                elif path in ('','app.js','style.css','data.json','favicon.svg','pareto-frontier-v2.svg','pareto-sweet-spot-v3.svg'):
                     file=root/(path or 'index.html')
                     r.fulfill(status=200,body=json.dumps(data) if path=='data.json' else file.read_text(),content_type={'html':'text/html','js':'text/javascript','css':'text/css','json':'application/json','svg':'image/svg+xml'}[file.suffix[1:]])
                 else:
@@ -88,6 +88,9 @@ with sync_playwright() as pw:
             assert page.locator('.brand').evaluate("e=>getComputedStyle(e).textDecorationLine")=='none'
             assert page.locator('.brand .mark').get_attribute('src')==page.locator('link[rel=icon]').get_attribute('href')
             assert page.locator('.brand .mark').evaluate("e=>e.complete&&e.naturalWidth>0")
+            icon=(root/'pareto-sweet-spot-v3.svg').read_text()
+            assert '#20b2a4' in icon and '#ffce65' in icon and 'stroke-dasharray' in icon
+            assert page.locator('link[rel=icon]').get_attribute('href')=='./pareto-sweet-spot-v3.svg'
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth+1')
             assert not errors,errors
             page.close()

@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Coding Agent Pareto · Interactive Benchmarks</title>
+  <meta name="description" content="Compare coding agent models by benchmark, company, effort and cost with interactive axis filters.">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<header class="site-header">
+  <div class="head-wrap">
+    <a class="brand" href="./"><span class="mark">∿</span><span><strong>Coding Agent Pareto</strong><small>Cost × coding ability</small></span></a>
+    <nav class="platform-switch" aria-label="Coding agent platform">
+      <button type="button" class="platform-btn active" data-platform="Copilot">GitHub Copilot</button>
+      <button type="button" class="platform-btn" data-platform="Kiro">Kiro</button>
+      <button type="button" class="platform-btn" data-platform="Claude Code">Claude Code</button>
+    </nav>
+    <nav class="links"><button id="private-login" class="subtle" type="button" title="Sign in for private data" aria-label="Sign in for private data">🔒</button><button id="public-only" class="subtle" type="button" hidden>Public only</button><a target="_blank" rel="noopener" href="https://github.com/ChrisTorng/coding-agent-pareto-public">GitHub</a><a target="_blank" rel="noopener" href="https://christorng.idv.tw/">About</a></nav>
+  </div>
+</header>
+<main>
+  <div class="layout" id="layout">
+  <button id="show-filters" class="subtle" type="button" aria-controls="filters" aria-expanded="true" hidden>Models & filters</button>
+    <aside id="filters" class="filters card" aria-label="Company and model filters">
+      <div class="section-head"><h2>Companies & models</h2><span id="filter-total" class="minor"></span><button id="hide-filters" class="subtle panel-control" type="button" aria-label="Hide model filters" title="Hide model filters">◀</button></div>
+      <div class="actions"><button id="select-all" class="subtle" type="button">Select all</button><button id="exclude-china" class="subtle" type="button">Exclude China</button></div>
+      <div class="actions tree-actions"><button id="collapse-all" class="subtle" type="button">Collapse all</button><button id="expand-all" class="subtle" type="button">Expand all</button></div>
+      <label class="search-label" for="model-search">Search companies / models</label>
+      <input id="model-search" type="search" placeholder="Model or company" autocomplete="off">
+      <div id="providers" class="company-tree" aria-label="Company and model hierarchy"></div>
+    </aside>
+    <div id="sidebar-resizer" role="separator" aria-label="Resize model filters sidebar" aria-orientation="vertical" tabindex="0" aria-valuemin="210" aria-valuemax="620" aria-valuenow="275"></div>
+    <div class="main-column">
+      <section class="chart-card card" id="chart-card">
+        <div class="chart-heading">
+          <div class="chart-identity"><span id="private-badge" class="private-badge" hidden>🔒 Private</span><strong id="platform-heading">GitHub Copilot</strong><h1 id="chart-title">Loading benchmark…</h1></div>
+          <div class="chart-actions"><button id="fullscreen-toggle" class="subtle" type="button" aria-label="Enter fullscreen" title="Enter fullscreen">⛶</button></div>
+        </div>
+        <div class="selectors" role="group" aria-label="Chart settings">
+          <label class="select-field fullscreen-platform">Coding agent<select id="platform-full"><option value="Copilot">GitHub Copilot</option><option>Kiro</option><option>Claude Code</option></select></label>
+          <label class="select-field benchmark-field">Benchmark<select id="benchmark-picker"></select></label>
+          <label class="select-field snapshot-field">Snapshot<select id="snapshot-picker"></select></label>
+          <button id="mobile-settings" type="button" class="subtle mobile-only" aria-expanded="false" aria-label="Chart settings">Settings</button>
+          <fieldset class="compact-choice"><legend>Cost scale</legend><label><input type="radio" name="cost-scale" value="linear" checked> Linear</label><label><input type="radio" name="cost-scale" value="log"> Log</label></fieldset>
+          <label class="choice-field"><input id="label-mode" type="checkbox" checked> Labels</label>
+          <fieldset class="pareto-choice" aria-label="Pareto only"><legend>Pareto Only</legend><label><input id="range-mode" type="checkbox" checked> Axis Range</label><label><input id="point-mode" type="checkbox"> Draw Points</label><label><input id="pareto-labels" type="checkbox"> Labels</label></fieldset>
+        </div>
+        <div class="chart-content">
+          <div class="axis-y" aria-label="Score axis bounds"><span class="axis-name">Score (%)</span>
+            <label class="y-max-field">Max <input id="y-max-value" type="number" step="1" min="0" max="100"></label>
+<div class="dual-range vertical" id="y-dual"><div class="range-base"></div><div class="range-selected"></div><input class="y-slide" id="y-max" type="range" min="0" max="100" step="1" aria-label="Maximum score"><input class="y-slide" id="y-min" type="range" min="0" max="100" step="1" aria-label="Minimum score"><button type="button" id="y-max-grip" class="range-grip max" role="slider" aria-label="Maximum score"></button><button type="button" id="y-min-grip" class="range-grip min" role="slider" aria-label="Minimum score"></button></div>
+            <label class="y-min-field">Min <input id="y-min-value" type="number" step="1" min="0" max="100"></label>
+          </div>
+          <div class="plot-main"><div id="chart-area" class="chart-area" aria-live="polite">Loading…</div>
+            <div class="axis-x"><div class="axis-label"><b id="cost-axis-label">Estimated cost / task (USD)</b><span id="axis-summary"></span></div>
+              <div class="axis-x-controls"><label>Min $ <input id="x-min-value" type="number" min="0" step="any"></label>
+                <div class="dual-range horizontal" id="x-dual"><div class="range-base"></div><div class="range-selected"></div><input id="x-min" type="range" min="0" max="10" step="0.01" aria-label="Minimum cost"><input id="x-max" type="range" min="0" max="10" step="0.01" aria-label="Maximum cost"><button type="button" id="x-min-grip" class="range-grip min" role="slider" aria-label="Minimum cost"></button><button type="button" id="x-max-grip" class="range-grip max" role="slider" aria-label="Maximum cost"></button></div>
+                <label>Max $ <input id="x-max-value" type="number" min="0" step="any"></label>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="chart-footer"><button id="mobile-legend" class="subtle mobile-only" type="button" aria-expanded="false" aria-controls="chart-legend">Legend</button><span id="chart-legend" class="chart-legend" aria-label="Vendor marker shapes and model family colors"></span><span id="private-chart-badge" class="private-badge" hidden>🔒 Private</span><span id="point-count"></span><button id="reset-range" type="button" class="text-button">Reset axes</button></div>
+        <div id="tooltip" class="tooltip" role="tooltip" hidden></div>
+      </section>
+      <div class="bottom-grid">
+        <section class="card table-card"><div class="section-head"><h2>Visible scored variants</h2><span id="table-meta" class="minor"></span></div><div class="table-wrap"><table><thead><tr><th>Company / country</th><th>Model / effort</th><th>Score</th><th id="cost-table-label">Estimated cost / task</th></tr></thead><tbody id="rows"></tbody></table></div></section>
+        <section class="card table-card"><div class="section-head"><h2>Selected model catalog</h2><span id="catalog-meta" class="minor"></span></div><div class="table-wrap"><table><thead><tr><th>Company / country</th><th>Model</th><th>Score</th><th>Rate / credits</th><th>Promo / status</th></tr></thead><tbody id="catalog-rows"></tbody></table></div></section>
+      </div>
+      <section class="card assets"><div class="section-head"><h2>Original Python charts</h2><span class="minor">Unchanged white, English, two-panel Matplotlib assets</span></div><div id="asset-links" class="asset-links"></div></section>
+      <section class="card reference-card" id="reference-info" aria-label="Benchmark and pricing documentation">
+        <div class="section-head"><h2>Data sources, promotions &amp; downloads</h2><span class="minor">Outside the fullscreen plot</span></div>
+        <div class="reference-tools">
+          <p id="chart-meta" class="source-note"></p>
+          <div id="scale-explainer" class="axis-tip">Linear: compare absolute costs. Logarithmic: distinguish low-cost models.</div>
+          <div class="source-note">Sweet Spot: upper concave Pareto frontier, retaining models optimal for score minus cost × marginal-value weight in the range 2–10 times the full frontier’s average score per dollar. The heuristic excludes weak near-duplicates and extreme trade-offs; if no interior choice exists, the concave frontier is retained. Calculated from selected models in raw units, independent of zoom or log display. Highlighting never changes the visible points or axis range. Hover the Sweet Spot legend or line to emphasize it; click the legend to pin or unpin the emphasis. The gold line and marker outlines are visible by default.</div>
+          <div id="promo-line" class="promo-line"></div>
+          <div id="platform-note" class="platform-note"></div>
+        </div>
+        <section class="source-links" aria-label="Benchmark and cost provenance">
+          <div><h2>Benchmark sources</h2><div id="benchmark-sources"></div></div>
+          <div><h2>Pricing sources</h2><div id="pricing-sources"></div></div>
+        </section>
+        <div class="reference-export"><label class="export-control">Export
+            <span class="export-set"><select id="export-kind" aria-label="Export format"><option value="view-png">Current view · PNG</option><option value="view-svg">Current view · SVG</option><option value="view-csv">Current view · CSV</option><option value="original-png">Original two-panel · PNG</option><option value="original-svg">Original two-panel · SVG</option></select><button class="primary" type="button" id="export-action">Export</button></span>
+          </label></div>
+      </section>
+
+    </div>
+  </div>
+</main>
+<footer>Data & historical source files: <a href="https://github.com/ChrisTorng/coding-agent-pareto-public">GitHub</a> · <a href="https://christorng.idv.tw/">About</a></footer>
+<script src="./app.js" defer></script>
+</body>
+</html>

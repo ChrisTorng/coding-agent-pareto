@@ -22,6 +22,20 @@ with sync_playwright() as pw:
                 path=r.request.url.removeprefix(host).split('?')[0]
                 if path=='api/private/data':
                     if logged:
+                        r.fulfill(status=200,content_type='application/json',body=json.dumps(private))
+                    else:
+                        r.fulfill(status=401,body='Unauthorized')
+                elif path=='api/private/login':
+                    r.fulfill(status=401,body='Login mock')
+                elif path in ('','app.js','style.css','data.json'):
+                    file=root/(path or 'index.html')
+                    r.fulfill(status=200,body=json.dumps(data) if path=='data.json' else file.read_text(),content_type={'html':'text/html','js':'text/javascript','css':'text/css','json':'application/json'}[file.suffix[1:]])
+                else:
+                    r.fulfill(status=404,body='Not found')
+            page.route(host+'**',route)
+            page.goto(host)
+            page.locator('#chart-area svg').wait_for()
+            if logged:
                 page.locator('#public-only').wait_for()
                 page.locator('#benchmark-picker').select_option('AA Intelligence Index')
                 page.locator('#snapshot-picker').select_option('synthetic_private_test')

@@ -1,13 +1,14 @@
 name: Verify production site
 on:
-  push:
-    paths:
-      - '.github/workflows/live.yml'
+  workflow_run:
+    workflows: ['pages build and deployment']
+    types: [completed]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   live:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4

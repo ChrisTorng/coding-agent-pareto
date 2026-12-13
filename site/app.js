@@ -478,7 +478,7 @@ function attachEvents(){
  $('point-mode').addEventListener('change',e=>{pointMode=e.target.checked?'pareto':'all';renderContent();writeQuery()});
  $('model-search').addEventListener('input',renderTree);
  $('collapse-all').addEventListener('click',()=>{expanded.clear();renderTree()});
- $('expand-all').addEventListener('click',()=>{expanded=new Set(catalogs().map(m=>m.provider));renderTree()});
+ $('expand-all').addEventListener('click',()=>{expanded=new Set((chart().locked?chart().models:catalogs()).map(m=>m.provider));renderTree()});
  function changeSelection(){saveExclusions();rangeReset();renderAll();writeQuery()}
  $('select-all').addEventListener('click',()=>{chosen=new Set(catalogs().map(key));changeSelection()});
  $('exclude-china').addEventListener('click',()=>{chosen=new Set(catalogs().filter(m=>m.country!=='CN').map(key));changeSelection()});

@@ -27,9 +27,9 @@ with sync_playwright() as pw:
                         r.fulfill(status=401,body='Unauthorized')
                 elif path=='api/private/login':
                     r.fulfill(status=401,body='Login mock')
-                elif path in ('','app.js','style.css','data.json'):
+                elif path in ('','app.js','style.css','data.json','favicon.svg'):
                     file=root/(path or 'index.html')
-                    r.fulfill(status=200,body=json.dumps(data) if path=='data.json' else file.read_text(),content_type={'html':'text/html','js':'text/javascript','css':'text/css','json':'application/json'}[file.suffix[1:]])
+                    r.fulfill(status=200,body=json.dumps(data) if path=='data.json' else file.read_text(),content_type={'html':'text/html','js':'text/javascript','css':'text/css','json':'application/json','svg':'image/svg+xml'}[file.suffix[1:]])
                 else:
                     r.fulfill(status=404,body='Not found')
             page.route(host+'**',route)
@@ -68,6 +68,26 @@ with sync_playwright() as pw:
             assert page.locator('#chart-area svg').is_visible()
             assert page.locator('#reset-range').is_enabled()
             assert page.locator('#export-action').is_enabled()
+            # Linear cost is anchored to zero even when restoring an old URL.
+            assert page.evaluate("() => bounds.xmin === 0")
+            assert page.locator('#x-min-value').is_disabled()
+            assert page.locator('#x-min-grip').is_disabled()
+            assert '$0' in page.locator('#chart-area .svg-tick').all_text_contents()
+            assert page.evaluate("() => {restoreQuery(new URLSearchParams('xmin=0.01'));return bounds.xmin===0}")
+            assert page.evaluate("() => {setCostScale('log');return bounds.xmin>0}")
+            assert page.locator('#x-min-value').is_enabled()
+            assert page.locator('#x-min-grip').is_enabled()
+            assert page.evaluate("() => {setCostScale('linear');return bounds.xmin===0}")
+            assert page.locator('#x-min-value').is_disabled()
+            # Both public and locked snapshots follow descending capture date.
+            for benchmark in page.locator('#benchmark-picker option').evaluate_all('es=>es.map(e=>e.value)'):
+                page.locator('#benchmark-picker').select_option(benchmark)
+                dates=page.locator('#snapshot-picker option').evaluate_all(r"es=>es.map(e=>e.textContent.match(/\\d{4}-\\d{2}-\\d{2}/)?.[0])")
+                assert dates==sorted(dates,reverse=True),dates
+            page.locator('.brand').hover()
+            assert page.locator('.brand').evaluate("e=>getComputedStyle(e).textDecorationLine")=='none'
+            assert page.locator('.brand .mark').get_attribute('src')==page.locator('link[rel=icon]').get_attribute('href')
+            assert page.locator('.brand .mark').evaluate("e=>e.complete&&e.naturalWidth>0")
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth+1')
             assert not errors,errors
             page.close()

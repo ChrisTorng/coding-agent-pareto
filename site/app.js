@@ -36,7 +36,8 @@ function visible(){
  const base=scored(), unique=new Set(frontier(base));
  return base.filter(p=>(pointMode==='all'||unique.has(p))&&p.cost>=bounds.xmin-1e-8&&p.cost<=bounds.xmax+1e-8&&p.score>=bounds.ymin-1e-8&&p.score<=bounds.ymax+1e-8);
 }
-function latestChart(list){return [...list].sort((a,b)=>String(b.snapshot).localeCompare(String(a.snapshot))||String(b.version).localeCompare(String(a.version)))[0]}
+function newestFirst(a,b){return String(b.snapshot).localeCompare(String(a.snapshot))||String(b.version).localeCompare(String(a.version),undefined,{numeric:true})||String(a.id).localeCompare(String(b.id))}
+function latestChart(list){return [...list].sort(newestFirst)[0]}
 function defaultChart(){const list=charts().filter(c=>!c.locked);return latestChart(list.filter(c=>c.benchmark==='AA Intelligence Index'))||latestChart(list.filter(c=>c.benchmark===list[0]?.benchmark))||latestChart(charts())}
 function setAutoRangeFromSelection(){rangeReset();}
 function numericEquals(a,b){return Math.abs(a-b)<=Math.max(1e-6,Math.abs(b)*1e-6)}
@@ -83,7 +84,7 @@ function restoreQuery(q){
  rangeReset();
  if(chart().locked){renderAll();writeQuery();return;}
  for(const side of ['min','max'])for(const a of ['x','y']){
-  const field=a+side,v=Number(q.get(field));if(!q.has(field)||!Number.isFinite(v))continue;
+  const field=a+side,v=Number(q.get(field));if((field==='xmin'&&costScale==='linear')||!q.has(field)||!Number.isFinite(v))continue;
   bounds[field]=Math.max(limits[a+'min'],Math.min(limits[a+'max'],v));
  }
  if(bounds.xmin>=bounds.xmax||bounds.ymin>=bounds.ymax)rangeReset();
@@ -116,13 +117,13 @@ function rangeReset(){
  const fcost=focus.map(p=>p.cost),fscores=focus.map(p=>p.score);
  const lo=Math.min(...fcost),hi=Math.max(...fcost),ys=Math.min(...fscores),yh=Math.max(...fscores);
  const costSpan=Math.max(hi-lo,hi*.02,.01);const ySpan=Math.max(yh-ys,2);
- let xmin=costScale==='log'?Math.max(limits.xmin,lo/(10**.06)):Math.max(0,lo-costSpan*.035);
+ let xmin=costScale==='log'?Math.max(limits.xmin,lo/(10**.06)):0;
  let xmax=Math.min(limits.xmax,hi+costSpan*.045);
  if(xmax-xmin<.00001)xmax=Math.min(limits.xmax,xmin+.01);
  bounds={xmin,xmax,ymin:Math.max(0,Math.floor(ys-ySpan*.07)),ymax:Math.min(100,Math.ceil(yh+ySpan*.07))};
  autoBounds={...bounds};syncAxisInputs();
 }
-function syncAxisInputs(){for(const a of ['x','y']){
+function syncAxisInputs(){if(costScale==='linear')bounds.xmin=0;const fixed=costScale==='linear'||Boolean(chart()?.locked);for(const id of ['x-min','x-min-value','x-min-grip']){$(id).disabled=fixed;$(id).title=costScale==='linear'?'Linear cost axis starts at $0':'';}for(const a of ['x','y']){
   const min=scaleValue(a,limits[a+'min']),max=scaleValue(a,limits[a+'max']),step=a==='x'&&costScale==='log'?0.001:a==='x'?Math.max(.001,(max-min)/2000):.1;
   for(const side of ['min','max']){const slider=$(a+'-'+side);slider.min=min;slider.max=max;slider.step=step;slider.value=scaleValue(a,bounds[a+side]);$(a+'-'+side+'-value').value=a==='x'?shortCost(bounds[a+side]):Number(bounds[a+side].toFixed(1));}
   const span=Math.max(1e-9,max-min),lo=100*(scaleValue(a,bounds[a+'min'])-min)/span,hi=100*(scaleValue(a,bounds[a+'max'])-min)/span;
@@ -144,7 +145,7 @@ function queueGraphPreview(){
 function commitAxisChange(){draggingAxis=false;renderContent();writeQuery();}
 function bindAxes(){for(const a of ['x','y'])for(const side of ['min','max']){
  const number=$(a+'-'+side+'-value'),grip=$(a+'-'+side+'-grip');let pointerActive=false;
- const on=(value,drag=false)=>{let n=Number(value);if(!Number.isFinite(n))return;
+ const on=(value,drag=false)=>{if(chart()?.locked||(a==='x'&&side==='min'&&costScale==='linear'))return;let n=Number(value);if(!Number.isFinite(n))return;
   const minimum=scaleValue(a,limits[a+'min']),maximum=scaleValue(a,limits[a+'max']);
   let v=Math.max(minimum,Math.min(maximum,scaleValue(a,n)));
   const minGap=a==='y'?.1:Math.max((maximum-minimum)*0.0001,0.000001);
@@ -157,7 +158,7 @@ function bindAxes(){for(const a of ['x','y'])for(const side of ['min','max']){
  number.addEventListener('change',()=>on(number.value));
  const pointerValue=e=>{const box=$(a+'-dual').getBoundingClientRect();let f=a==='x'||mobileLayout.matches?(e.clientX-box.left)/box.width:(box.bottom-e.clientY)/box.height;
    f=Math.max(0,Math.min(1,f));return unscaleValue(a,scaleValue(a,limits[a+'min'])+f*(scaleValue(a,limits[a+'max'])-scaleValue(a,limits[a+'min'])))};
- grip.addEventListener('pointerdown',e=>{pointerActive=true;grip.setPointerCapture(e.pointerId);on(pointerValue(e),true);e.preventDefault()});
+ grip.addEventListener('pointerdown',e=>{if(grip.disabled)return;pointerActive=true;grip.setPointerCapture(e.pointerId);on(pointerValue(e),true);e.preventDefault()});
  grip.addEventListener('pointermove',e=>{if(pointerActive)on(pointerValue(e),true)});
  grip.addEventListener('pointerup',e=>{if(!pointerActive)return;pointerActive=false;if(grip.hasPointerCapture(e.pointerId))grip.releasePointerCapture(e.pointerId);commitAxisChange()});
  grip.addEventListener('pointercancel',()=>{if(pointerActive){pointerActive=false;commitAxisChange()}});
@@ -169,7 +170,7 @@ function bindAxes(){for(const a of ['x','y'])for(const side of ['min','max']){
  }}
 function setCostScale(mode,skipQuery=false){if(!['log','linear'].includes(mode))return;costScale=mode;
  document.querySelector(`input[name="cost-scale"][value="${mode}"]`).checked=true;
- $('scale-explainer').textContent=mode==='log'?'Logarithmic: equal distance represents equal cost ratios.':'Linear: equal distance represents equal USD costs.';
+ $('scale-explainer').textContent=mode==='log'?'Logarithmic: equal distance represents equal cost ratios.':'Linear: starts at $0; equal distance represents equal USD costs.';
  rangeReset();renderContent();if(!skipQuery)writeQuery();
 }
 function choosePlatform(name,skipQuery=false){if(!db||!['Copilot','Kiro','Claude Code'].includes(name))return;platform=name;const excluded=getExclusions();chosen=new Set(catalogs().filter(m=>!excluded.has(key(m))).map(key));expanded=new Set();$('model-search').value='';
@@ -426,7 +427,7 @@ function renderBenchmarkOptions(){
  for(const b of benchmarks){const o=document.createElement('option');o.value=b;o.textContent=(charts().filter(c=>c.benchmark===b).every(c=>c.private)?'🔒 ':'')+b;(b.startsWith('AA ')?aa:others).append(o)}
  if(aa.children.length)sel.append(aa);if(others.children.length)sel.append(others);renderSnapshotOptions();
 }
-function renderSnapshotOptions(){const c=chart();$('benchmark-picker').value=c.benchmark;const siblings=charts().filter(x=>x.benchmark===c.benchmark);const sel=$('snapshot-picker');sel.replaceChildren(...siblings.map(x=>{const o=document.createElement('option');o.value=x.id;o.textContent=(x.private?'🔒 ':'')+`v${x.version} (${x.snapshot})`+(x.id.endsWith('-csv')?' · legacy CSV':'');return o}));sel.value=c.id;}
+function renderSnapshotOptions(){const c=chart();$('benchmark-picker').value=c.benchmark;const siblings=charts().filter(x=>x.benchmark===c.benchmark).sort(newestFirst);const sel=$('snapshot-picker');sel.replaceChildren(...siblings.map(x=>{const o=document.createElement('option');o.value=x.id;o.textContent=(x.private?'🔒 ':'')+`v${x.version} (${x.snapshot})`+(x.id.endsWith('-csv')?' · legacy CSV':'');return o}));sel.value=c.id;}
 function sourceLink(x){const a=document.createElement('a');a.href=x.url;a.textContent=x.label;a.target='_blank';a.rel='noopener';return a;}
 function renderSources(){const c=chart(),bs=$('benchmark-sources'),ps=$('pricing-sources');bs.replaceChildren();ps.replaceChildren();
  const bSources=c.sources||[],costs=(db.platform_sources||{})[platform]||{};

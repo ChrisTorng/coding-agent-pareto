@@ -4,12 +4,13 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Coding Agent Pareto · Interactive Benchmarks</title>
   <meta name="description" content="Compare coding agent models by benchmark, company, effort and cost with interactive axis filters.">
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg">
   <link rel="stylesheet" href="./style.css">
 </head>
 <body>
 <header class="site-header">
   <div class="head-wrap">
-    <a class="brand" href="./"><span class="mark">∿</span><span><strong>Coding Agent Pareto</strong><small>Cost × coding ability</small></span></a>
+    <a class="brand" href="./"><img class="mark" src="./favicon.svg" width="28" height="28" alt=""><span><strong>Coding Agent Pareto</strong><small>Cost × coding ability</small></span></a>
     <nav class="platform-switch" aria-label="Coding agent platform">
       <button type="button" class="platform-btn active" data-platform="Copilot">GitHub Copilot</button>
       <button type="button" class="platform-btn" data-platform="Kiro">Kiro</button>
@@ -72,7 +73,7 @@
         <div class="section-head"><h2>Data sources, promotions &amp; downloads</h2><span class="minor">Outside the fullscreen plot</span></div>
         <div class="reference-tools">
           <p id="chart-meta" class="source-note"></p>
-          <div id="scale-explainer" class="axis-tip">Linear: compare absolute costs. Logarithmic: distinguish low-cost models.</div>
+          <div id="scale-explainer" class="axis-tip">Linear: starts at $0; compare absolute costs. Logarithmic: distinguish low-cost models.</div>
           <div class="source-note">Sweet Spot: upper concave Pareto frontier, retaining models optimal for score minus cost × marginal-value weight in the range 2–10 times the full frontier’s average score per dollar. The heuristic excludes weak near-duplicates and extreme trade-offs; if no interior choice exists, the concave frontier is retained. Calculated from selected models in raw units, independent of zoom or log display. Highlighting never changes the visible points or axis range. Hover the Sweet Spot legend or line to emphasize it; click the legend to pin or unpin the emphasis. The gold line and marker outlines are visible by default.</div>
           <div id="promo-line" class="promo-line"></div>
           <div id="platform-note" class="platform-note"></div>

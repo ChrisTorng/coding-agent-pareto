@@ -27,7 +27,7 @@ with sync_playwright() as pw:
                         r.fulfill(status=401,body='Unauthorized')
                 elif path=='api/private/login':
                     r.fulfill(status=401,body='Login mock')
-                elif path in ('','app.js','style.css','data.json','favicon.svg'):
+                elif path in ('','app.js','style.css','data.json','favicon.svg','pareto-frontier-v2.svg'):
                     file=root/(path or 'index.html')
                     r.fulfill(status=200,body=json.dumps(data) if path=='data.json' else file.read_text(),content_type={'html':'text/html','js':'text/javascript','css':'text/css','json':'application/json','svg':'image/svg+xml'}[file.suffix[1:]])
                 else:

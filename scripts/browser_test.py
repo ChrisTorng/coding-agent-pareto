@@ -82,7 +82,7 @@ with sync_playwright() as pw:
             # Both public and locked snapshots follow descending capture date.
             for benchmark in page.locator('#benchmark-picker option').evaluate_all('es=>es.map(e=>e.value)'):
                 page.locator('#benchmark-picker').select_option(benchmark)
-                dates=page.locator('#snapshot-picker option').evaluate_all(r"es=>es.map(e=>e.textContent.match(/\\d{4}-\\d{2}-\\d{2}/)?.[0])")
+                dates=page.locator('#snapshot-picker option').evaluate_all(r"es=>es.map(e=>e.textContent.match(/[0-9]{4}-[0-9]{2}-[0-9]{2}/)?.[0])")
                 assert dates==sorted(dates,reverse=True),dates
             page.locator('.brand').hover()
             assert page.locator('.brand').evaluate("e=>getComputedStyle(e).textDecorationLine")=='none'

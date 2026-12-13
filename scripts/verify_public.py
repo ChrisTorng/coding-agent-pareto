@@ -21,3 +21,19 @@ for c in d['charts']:
     signature=json.dumps([c['benchmark'],str(c['version']),sorted(c['platforms']),c.get('cost_unit'),c.get('cost_basis'),rows])
     assert signature not in seen, 'Duplicate benchmark snapshot: '+c['id']
     seen.add(signature)
+
+# The teaser manifest may contain identities and availability only, no private values.
+assert isinstance(d.get('locked_charts'),list)
+ids={c['id'] for c in d['charts']}
+for c in d['locked_charts']:
+    assert set(c)=={'id','benchmark','version','snapshot','platforms','models'}
+    assert c['id'] not in ids
+    ids.add(c['id'])
+    assert all(isinstance(c[k],str) for k in ('id','benchmark','version','snapshot'))
+    assert re.fullmatch(r'\d{4}-\d{2}-\d{2}',c['snapshot'])
+    assert c['platforms'] and set(c['platforms'])<={'Copilot','Kiro','Claude Code'}
+    assert c['models']
+    assert all(set(m)=={'provider','model'} and all(isinstance(v,str) and v for v in m.values()) for m in c['models'])
+    names=[(m['provider'],m['model']) for m in c['models']]
+    assert names==sorted(set(names))
+print('Locked chart manifest has identities only')

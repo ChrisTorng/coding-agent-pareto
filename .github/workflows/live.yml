@@ -62,7 +62,12 @@ jobs:
                   page.locator('#chart-area svg').wait_for()
                   assert page.locator('#private-login').is_visible()
                   assert not page.locator('#public-only').is_visible()
-                  assert page.locator('#benchmark-picker option[value="AA Intelligence Index"]').count()==0
+                  assert page.locator('#benchmark-picker option[value="AA Intelligence Index"]').count()==1
+                  page.locator('#benchmark-picker').select_option('AA Intelligence Index')
+                  assert page.locator('#locked-message').is_visible()
+                  assert page.locator('#chart-area svg').count()==0
+                  assert page.locator('#export-action').is_disabled()
+                  assert page.locator('#chart-legend').is_visible()
                   assert page.evaluate('document.documentElement.scrollWidth <= innerWidth+1')
                   assert not errors,errors
                   page.close()

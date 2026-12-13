@@ -288,3 +288,10 @@ svg:not(.frontier-active):not(.series-active):not(.sweet-emphasis) .svg-point.sw
 }
 
 .private-badge{font-size:11px;font-weight:700;color:var(--sweet-spot);white-space:nowrap;margin-right:5px}.private-badge[hidden],#public-only[hidden],#private-login[hidden]{display:none!important}.links #private-login,.links #public-only{padding:3px 6px;font-size:12px;white-space:nowrap}.links{align-items:center;gap:7px}@media(max-width:380px){.links a{font-size:10px}.links{gap:3px}.links #public-only{font-size:10px;padding:3px}}
+/* Restricted chart placeholders carry identities only, never measurements. */
+button:disabled,input:disabled,select:disabled{cursor:not-allowed;opacity:.48}
+.locked-message{display:flex;flex-direction:column;gap:9px;align-items:center;justify-content:center;text-align:center;min-height:300px;height:100%;padding:24px 10px;border:1px dashed var(--border);border-radius:8px;color:var(--muted);background:var(--plot)}
+.locked-message strong{font-size:17px;color:var(--ink)}.locked-message span{font-size:12px}.locked-message button{margin-top:4px}
+.locked-chart .range-selected,.locked-chart .range-grip{visibility:hidden}.locked-chart .chart-legend .locked-legend-item{cursor:default;opacity:.8;white-space:normal}.locked-chart .chart-legend{display:flex!important}.locked-chart #mobile-legend{display:none!important}
+.chart-footer{position:relative;z-index:1}
+@media(max-width:780px){.locked-message{min-height:200px}.chart-card.locked-chart:not(.mobile-legend-open) #chart-legend{display:flex}.chart-card.locked-chart .chart-area{min-height:200px}}

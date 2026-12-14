@@ -26,7 +26,8 @@ for c in d['charts']:
 assert isinstance(d.get('locked_charts'),list)
 ids={c['id'] for c in d['charts']}
 for c in d['locked_charts']:
-    assert set(c)=={'id','benchmark','version','snapshot','platforms','models'}
+    assert {'id','benchmark','version','snapshot','platforms','models'} <= set(c) <= {'id','benchmark','version','snapshot','platforms','models','coverage_default','cumulative'}
+    assert all(isinstance(c[k],bool) for k in ('coverage_default','cumulative') if k in c)
     assert c['id'] not in ids
     ids.add(c['id'])
     assert all(isinstance(c[k],str) for k in ('id','benchmark','version','snapshot'))
@@ -37,3 +38,8 @@ for c in d['locked_charts']:
     names=[(m['provider'],m['model']) for m in c['models']]
     assert names==sorted(set(names))
 print('Locked chart manifest has identities only')
+
+assert d['dataset_mode']=='cumulative-version'
+versions=[(p,c['benchmark'],c['version']) for c in d['charts']+d['locked_charts'] for p in c['platforms']]
+assert len(versions)==len(set(versions)), 'Duplicate version dataset'
+assert all(isinstance(k,str) and isinstance(v,str) and v in ids for k,v in d['chart_aliases'].items())

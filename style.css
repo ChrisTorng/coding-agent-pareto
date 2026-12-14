@@ -336,3 +336,12 @@ button:disabled,input:disabled,select:disabled{cursor:not-allowed;opacity:.48}
  .chart-card .axis-x-controls input[type=number],.chart-card .axis-y input[type=number]{font-size:16px}
  .chart-card .chart-heading,.chart-card .chart-footer{touch-action:manipulation}
 }
+
+/* Click-to-pin, with union highlighting for overlapping legend categories. */
+.legend-item[aria-pressed=true]{outline:1px solid var(--accent);background:var(--hover);color:var(--ink);font-weight:700}
+.mixed-active .mixed-dim{opacity:.12}
+.mixed-active .svg-point.mixed-bright{stroke-width:1.5;filter:drop-shadow(0 0 2px currentColor)}
+.mixed-active .svg-label.mixed-bright{font-weight:800}
+.mixed-active .effort-connector.mixed-bright{stroke-width:4;stroke-opacity:1}
+.mixed-active .svg-frontier.mixed-bright,.mixed-active .svg-sweet.mixed-bright{stroke-width:5}
+.mixed-active .svg-point.sweet-member.mixed-bright{stroke:var(--sweet-spot)}

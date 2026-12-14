@@ -92,6 +92,19 @@ with sync_playwright() as pw:
             assert page.locator('#chart-area svg').is_visible()
             assert page.locator('#reset-range').is_enabled()
             assert page.locator('#export-action').is_enabled()
+            if width>780:
+                models=page.locator('.legend-section').last.locator('.legend-item[role=button]')
+                if models.count()>=2:
+                    models.nth(0).click()
+                    models.nth(1).click()
+                    models.nth(1).dispatch_event('mouseleave')
+                    assert models.nth(0).get_attribute('aria-pressed')=='true'
+                    assert models.nth(1).get_attribute('aria-pressed')=='true'
+                    assert page.locator('.model-series.emphasis-series').count()==2
+                    models.nth(0).click()
+                    models.nth(1).click()
+                    assert page.locator('svg.series-active').count()==0
+                assert page.evaluate("() => [{provider:'OpenAI',model:'GPT-6 Sol'},{provider:'OpenAI',model:'GPT-6.2 Astra'},{provider:'OpenAI',model:'GPT-6.3 Astra'}].sort(modelCompare).map(m=>m.model).join(',')==='GPT-6.3 Astra,GPT-6.2 Astra,GPT-6 Sol'")
             # Linear cost is anchored to zero even when restoring an old URL.
             assert page.evaluate("() => bounds.xmin === 0")
             assert page.locator('#x-min-value').is_disabled()

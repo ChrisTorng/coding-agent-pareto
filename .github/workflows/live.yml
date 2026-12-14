@@ -47,6 +47,16 @@ jobs:
               time.sleep(10)
           else: raise AssertionError('Public site unavailable')
           print('Public JSON matches reviewed public data; charts:',len(actual['charts']))
+          for asset in ('index.html','app.js','style.css'):
+              path='/' if asset=='index.html' else '/'+asset
+              with get(path+'?verify=production') as response:
+                  assert response.status==200
+                  from pathlib import Path
+                  import hashlib
+                  received=response.read()
+                  wanted=Path('site',asset).read_bytes()
+                  assert received==wanted, 'Live asset mismatch: '+asset
+                  print('Live',asset,hashlib.sha256(received).hexdigest()[:16])
           for path,extra in [('/api/private/login',{}),('/api/private/status',{}),('/api/private/data',{}),('/api/private/data',{'Cf-Access-Jwt-Assertion':'invalid','Cookie':'CF_Authorization=invalid'}),('/api/private/data?verify=1',{})]:
               with get(path,extra) as r:
                   print(path,r.status)

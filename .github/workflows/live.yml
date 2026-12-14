@@ -53,6 +53,11 @@ jobs:
               time.sleep(10)
           else: raise AssertionError('Public site unavailable or stale')
           print('Public JSON matches reviewed public data; charts:',len(actual['charts']))
+          # Confirm the updated locked AA catalog without exposing private scores or costs.
+          for c in actual.get('locked_charts',[]):
+              if c['benchmark']=='AA Coding Agent Index':
+                  assert 'points' not in c and all(set(m)=={'provider','model'} for m in c['models'])
+                  print('AA Coding Agent Index manifest:',c['platforms'],c['version'],len(c['models']),'model identities')
           for asset in ('index.html','app.js','style.css'):
               path='/' if asset=='index.html' else '/'+asset
               with get(path+'?verify='+build) as response:

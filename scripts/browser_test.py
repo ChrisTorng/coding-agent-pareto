@@ -11,6 +11,12 @@ private=json.loads(json.dumps(data))
 c=json.loads(json.dumps(data['charts'][0]))
 c.update(id='synthetic_private_test',benchmark='AA Intelligence Index',version='0.0-test',label='Synthetic test benchmark',snapshot='2099-01-01')
 for point in c['points']: point['harness']='AA model evaluation'
+# Synthetic dense series: the real private scores are never copied into public CI.
+for model,offset in [('Synthetic Alpha',0),('Synthetic Beta',4),('Synthetic Gamma',8)]:
+    m={'provider':'Synthetic Vendor','model':model,'country':'US','china':False,'platforms':{'Copilot':{'status':'Synthetic','rate':None}}}
+    private['catalog'].append(m)
+    for i,effort in enumerate(('low','medium','high','xhigh','max')):
+        c['points'].append({'provider':m['provider'],'model':model,'country':'US','china':False,'harness':'AA model evaluation','effort':effort,'score':40+i*4+offset,'cost':0.2+i*.22+offset*.015,'discount':1,'base_cost':0.2+i*.22+offset*.015,'source':'https://example.com/synthetic'})
 private['charts'].append(c)
 # Authenticated version can contain additional private measurements without duplicating the public entry.
 extra=json.loads(json.dumps(private['charts'][0]['points'][0]))
@@ -75,6 +81,32 @@ with sync_playwright() as pw:
                 page.locator('#version-picker').select_option('synthetic_private_test')
                 assert page.locator('#private-badge').is_visible()
                 assert page.locator('#rows tr').count()>0
+                if width>780:
+                    page.evaluate("() => {rangeMode='all';rangeReset();renderContent()}")
+                    a=page.get_by_role('button',name='Highlight Synthetic Alpha',exact=True)
+                    b=page.get_by_role('button',name='Highlight Synthetic Beta',exact=True)
+                    coords="() => [...document.querySelectorAll('.svg-label')].map(e=>[e.textContent,e.getAttribute('x'),e.getAttribute('y'),e.getAttribute('visibility')])"
+                    before=page.evaluate(coords)
+                    a.hover()
+                    assert page.evaluate(coords)==before
+                    a.click()
+                    a.dispatch_event('mouseleave')
+                    selected=page.evaluate(coords)
+                    assert sum(x[3] is None for x in selected)==5,selected
+                    assert all(x[0].startswith('Synthetic Alpha') for x in selected if x[3] is None)
+                    b.hover()
+                    assert page.evaluate(coords)==selected
+                    b.click()
+                    b.dispatch_event('mouseleave')
+                    both=page.evaluate(coords)
+                    assert sum(x[3] is None for x in both)==10,both
+                    assert all(x[0].startswith(('Synthetic Alpha','Synthetic Beta')) for x in both if x[3] is None)
+                    assert page.evaluate("""() => {
+                        const boxes=[...document.querySelectorAll('.svg-label:not([visibility])')].map(e=>e.getBBox());
+                        return boxes.every((a,i)=>boxes.slice(i+1).every(b=>a.x+a.width<=b.x||b.x+b.width<=a.x||a.y+a.height<=b.y||b.y+b.height<=a.y))
+                    }""")
+                    a.click();b.click();b.dispatch_event('mouseleave')
+                    assert page.evaluate(coords)==before
                 page.locator('#public-only').click()
             else:
                 assert not page.locator('#public-only').is_visible()

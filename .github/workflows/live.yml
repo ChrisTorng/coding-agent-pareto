@@ -37,22 +37,26 @@ jobs:
                   return opener.open(req,timeout=20)
               except urllib.error.HTTPError as e:
                   return e
+          from pathlib import Path
+          import hashlib
+          import re
+          build=re.search(r'id="release-version">Build ([^<]+)',Path('site/index.html').read_text()).group(1)
           for i in range(6):
-              with get('/data.json?verify=production') as r:
+              with get('/data.json?verify='+build) as r:
                   if r.status==200:
                       actual=json.load(r)
-                      assert actual==expected, 'Public JSON differs from reviewed public repository'
-                      break
-                  print('Public endpoint',r.status,flush=True)
+                      if actual==expected:
+                          break
+                      print('Public JSON still differs from expected release',flush=True)
+                  else:
+                      print('Public endpoint',r.status,flush=True)
               time.sleep(10)
-          else: raise AssertionError('Public site unavailable')
+          else: raise AssertionError('Public site unavailable or stale')
           print('Public JSON matches reviewed public data; charts:',len(actual['charts']))
           for asset in ('index.html','app.js','style.css'):
               path='/' if asset=='index.html' else '/'+asset
-              with get(path+'?verify=production') as response:
+              with get(path+'?verify='+build) as response:
                   assert response.status==200
-                  from pathlib import Path
-                  import hashlib
                   received=response.read()
                   wanted=Path('site',asset).read_bytes()
                   assert received==wanted, 'Live asset mismatch: '+asset

@@ -301,3 +301,38 @@ button:disabled,input:disabled,select:disabled{cursor:not-allowed;opacity:.48}
 .brand:hover strong{color:var(--accent)}
 .brand .mark{display:block;flex:none;width:28px;height:28px}
 @media(max-width:780px){.brand .mark{width:24px;height:24px}}
+
+/* Keep compact mobile controls above the plot and title hit areas. */
+@media(max-width:780px){
+ .chart-card .chart-content{position:relative;z-index:0}
+ .chart-card .chart-footer{position:relative;z-index:1;flex-shrink:0}
+ .chart-card .chart-footer button{position:relative;flex-shrink:0}
+ .chart-card .chart-heading{position:relative;z-index:2}
+ .chart-card .chart-identity{flex:1 1 0;min-width:0;overflow:hidden}
+ .chart-card .chart-actions{position:relative;z-index:1;flex:0 0 auto}
+ .chart-card:fullscreen .chart-heading,.chart-card.fullscreen-fallback .chart-heading{position:absolute}
+}
+
+/* Prevent scroll anchoring on regenerated SVG and ensure mobile controls have
+   stable hit targets when the plot is redrawn after a range change. */
+@media(max-width:780px){
+ html,body{overflow-anchor:none;scroll-behavior:auto}
+ .chart-card .chart-heading,.chart-card .chart-footer{isolation:isolate;overflow:visible}
+ .chart-card .chart-identity{pointer-events:none}
+ .chart-card .chart-actions{z-index:4}
+ .chart-card #fullscreen-toggle,.chart-card #reset-range{position:relative;z-index:5;scroll-margin-block:18px}
+ .chart-card .chart-content{overflow-anchor:none}
+ .chart-card:not(:fullscreen):not(.fullscreen-fallback) .chart-heading{position:relative}
+ .chart-card:not(:fullscreen):not(.fullscreen-fallback) .chart-footer{position:relative}
+}
+
+/* Constrain the implicit grid track to the mobile layout viewport, including
+   wide tables and long benchmark names; avoid browser auto-fit scaling. */
+@media(max-width:780px){
+ .main-column,.bottom-grid{grid-template-columns:minmax(0,1fr);width:100%;min-width:0}
+ .main-column>*,.bottom-grid>*,.chart-card,.chart-card .chart-content,.chart-card .plot-main{min-width:0;max-width:100%}
+ .chart-card .chart-footer{width:100%;min-width:0}
+ .chart-card .axis-x-controls{min-width:0}
+ .chart-card .axis-x-controls input[type=number],.chart-card .axis-y input[type=number]{font-size:16px}
+ .chart-card .chart-heading,.chart-card .chart-footer{touch-action:manipulation}
+}

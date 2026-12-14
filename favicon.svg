@@ -1,4 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-<style>path{stroke:#087b86}@media(prefers-color-scheme:dark){path{stroke:#6bd1de}}</style>
-<path d="M3 28 C6 14 14 5 29 4" fill="none" stroke-width="3.4" stroke-linecap="round"/>
+  <title>Pareto frontier and Sweet Spot</title>
+  <style>
+    .pareto { stroke:#20b2a4; }
+    .sweet { stroke:#a96d00; }
+    @media (prefers-color-scheme:dark) { .sweet { stroke:#ffce65; } }
+  </style>
+  <!-- Three congruent 60-degree arcs: R=18, chord=18, length=6*pi.
+       Each has exactly three centered round-ended dashes.
+       Normalized length: 3*15 + 2*27.5 = 100. Shared endpoints are exact. -->
+  <g fill="none" stroke-width="2.6" stroke-linecap="round" stroke-dasharray="15 27.5">
+    <path class="pareto" pathLength="100" d="M3.4 28.6 A18 18 0 0 1 14.2 14.2"/>
+    <path class="pareto" pathLength="100" d="M17.8 17.8 A18 18 0 0 1 28.6 3.4"/>
+    <path class="sweet" pathLength="100" d="M14.2 14.2 A18 18 0 0 1 28.6 3.4"/>
+  </g>
 </svg>

@@ -10,8 +10,11 @@ for c in d['charts']:
     for p in c['points']:
         assert re.fullmatch(r'https://github.com/harbor-framework/terminal-bench/blob/[a-f0-9]+/leaderboard/submissions/[^/]+\.json',p['source'])
         assert p['trial_count']>0 and abs(p['cost']-p['total_cost_usd']/p['trial_count'])<1e-8
+for c in d['charts']:
+    expected={'Copilot':'GitHub Copilot','Kiro':'Kiro','Claude Code':'Claude Code'}[c['platforms'][0]]
+    assert all(p['harness']==expected for p in c['points']),c['id']
 for a in ('Copilot','Kiro','Claude Code'):
-    assert any(a in c['platforms'] for c in d['charts'])
+    assert any(a in c['platforms'] for c in d['charts']+d['locked_charts'])
 print('Public allowlist verified')
 
 # Source revision and capture date are not new measurements.

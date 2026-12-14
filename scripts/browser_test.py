@@ -10,11 +10,15 @@ data=json.loads((root/'data.json').read_text())
 private=json.loads(json.dumps(data))
 c=json.loads(json.dumps(data['charts'][0]))
 c.update(id='synthetic_private_test',benchmark='AA Intelligence Index',version='0.0-test',label='Synthetic test benchmark',snapshot='2099-01-01')
+for point in c['points']: point['harness']='AA model evaluation'
 private['charts'].append(c)
 # Authenticated version can contain additional private measurements without duplicating the public entry.
 extra=json.loads(json.dumps(private['charts'][0]['points'][0]))
 extra.update(effort='synthetic-private-effort',source='https://example.com/private')
 private['charts'][0]['points'].append(extra)
+foreign=json.loads(json.dumps(private['charts'][0]['points'][0]))
+foreign.update(harness='Codex',effort='synthetic-foreign-effort')
+private['charts'][0]['points'].append(foreign)
 data['locked_charts'].append({k:c[k] for k in ('id','benchmark','version','snapshot','platforms')}|{'models':[{'provider':'Synthetic Vendor','model':'Synthetic Model'}]})
 # Check the icon geometry independently of rendering and browser size.
 ns={'s':'http://www.w3.org/2000/svg'}
@@ -66,6 +70,7 @@ with sync_playwright() as pw:
             if logged:
                 page.locator('#public-only').wait_for()
                 assert page.evaluate("() => db.charts[0].points.some(p=>p.effort==='synthetic-private-effort')")
+                assert page.evaluate("() => !db.charts.some(c=>c.points.some(p=>p.harness==='Codex'))")
                 page.locator('#benchmark-picker').select_option('AA Intelligence Index')
                 page.locator('#version-picker').select_option('synthetic_private_test')
                 assert page.locator('#private-badge').is_visible()

@@ -84,6 +84,7 @@ jobs:
                   assert response.status==200
                   page.locator('#chart-area svg').wait_for()
                   assert page.locator('#private-login').is_visible()
+                  assert page.evaluate("() => db.charts.every(c=>c.points.every(p=>platformMeasurement(c.benchmark,c.platforms[0],p)))")
                   assert not page.locator('#public-only').is_visible()
                   assert page.locator('#benchmark-picker option[value="AA Intelligence Index"]').count()==1
                   assert page.locator('label:has(#version-picker)').inner_text().startswith('Version')

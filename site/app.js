@@ -53,6 +53,20 @@ function eligibleScoredKeys(){
 function publiclyScored(m){return Boolean(publicDB?.charts.some(c=>c.platforms?.includes(platform)&&c.points.some(p=>key(p)===key(m))));}
 function privateCatalogEntry(m){if(!privateView)return false;const pub=publicDB.catalog.find(x=>key(x)===key(m));const a=m.platforms?.[platform],b=pub?.platforms?.[platform];return !publiclyScored(m)||!b||JSON.stringify(a?.rate)!==JSON.stringify(b.rate)||a?.status!==b.status;}
 function catalogs(){const keys=eligibleScoredKeys();return db.catalog.filter(m=>m.platforms?.[platform]&&keys.has(key(m)));}
+function platformMeasurement(benchmark,agent,p){
+ const h=String(p.harness||'').trim().toLowerCase();
+ if(benchmark==='AA Intelligence Index')return ['','aa model evaluation','aa model evaluation; not platform-native','official aa model evaluation (not platform-native)'].includes(h);
+ if(agent==='Copilot'&&['DeepSWE','Terminal-Bench'].includes(benchmark)&&h==='github benchmarks (third-party snapshot)')return true;
+ return ({Copilot:['github copilot','github copilot cli','copilot cli','copilot-cli'],Kiro:['kiro','kiro cli','kiro-cli'],'Claude Code':['claude code','claude-code']}[agent]||[]).includes(h);
+}
+function enforceAgentScope(d){
+ d.charts=d.charts.flatMap(c=>c.platforms.flatMap(agent=>{
+  const points=c.points.filter(p=>platformMeasurement(c.benchmark,agent,p));
+  if(!points.length)return [];
+  return [{...c,platforms:[agent],points,separate_agents:false}];
+ }));
+ return d;
+}
 function charts(){const all=privateView?db.charts:[...db.charts,...(publicDB.locked_charts||[]).map(c=>({...c,private:true,locked:true,points:[],label:`${c.benchmark} v${c.version}`}))];return all.filter(c=>c.platforms?.includes(platform));}
 function chart(){return charts().find(c=>c.id===chartId)||charts()[0];}
 // Historical measurements stay immutable; only documented model-cost discounts
@@ -620,8 +634,8 @@ function attachEvents(){
  obs.observe($('chart-area'));
 }
 async function main(){try{
- const res=await fetch('./data.json?v=20261214-r4',{cache:'no-store'});if(!res.ok)throw Error('HTTP '+res.status);
- publicDB=await res.json();db=publicDB;if(!db.catalog?.length||!db.charts?.length)throw Error('Missing catalog data');
+ const res=await fetch('./data.json?v=20261214-r5',{cache:'no-store'});if(!res.ok)throw Error('HTTP '+res.status);
+ publicDB=enforceAgentScope(await res.json());db=publicDB;if(!db.catalog?.length||!db.charts?.length)throw Error('Missing catalog data');
  attachEvents();let q=new URLSearchParams(location.search);try{const pending=sessionStorage.getItem('pareto-login-view');if(pending&&!q.size){q=new URLSearchParams(pending);sessionStorage.removeItem('pareto-login-view')}}catch{}
  setupPrivateAccess();
  choosePlatform(['Copilot','Kiro','Claude Code'].includes(q.get('agent'))?q.get('agent'):'Copilot',true);
@@ -636,7 +650,7 @@ async function setupPrivateAccess(){
  login.onclick=()=>{if(privateDB){if(privateView)selectView(false);privateDB=null;location.href='/cdn-cgi/access/logout';return}try{if(chart()?.locked)sessionStorage.setItem('pareto-login-view',location.search)}catch{}location.href='/api/private/login'};
  function selectView(on,initial=false){const q=new URLSearchParams(location.search);const prev=chart()?.id;privateView=on;db=on?privateDB:publicDB;scoredModelCache.clear();choosePlatform(platform,true);if(initial){restoreQuery(q);}else if(charts().some(c=>c.id===prev))setChart(prev,true);writeQuery();toggle.textContent=on?'Public only':'Show private';}
  toggle.onclick=()=>selectView(!privateView);
- try{const r=await fetch('/api/private/data',{credentials:'same-origin',cache:'no-store',redirect:'manual'});if(!r.ok||!r.headers.get('content-type')?.includes('application/json'))return;const d=await r.json();if(!Array.isArray(d.charts)||!Array.isArray(d.catalog))return;const publicById=new Map(publicDB.charts.map(c=>[c.id,c]));const privateIds=new Set(d.charts.map(c=>c.id));d.charts=[...d.charts.map(c=>({...c,private:!publicById.has(c.id)||c.points.some(p=>!publicById.get(c.id).points.some(q=>q.source===p.source&&q.model===p.model&&q.effort===p.effort&&q.harness===p.harness&&q.score===p.score&&q.cost===p.cost))})),...publicDB.charts.filter(c=>!privateIds.has(c.id))];d.static_charts={};privateDB=d;login.textContent='🔓';login.title='Sign out';login.setAttribute('aria-label','Sign out');toggle.hidden=false;selectView(true,true);}
+ try{const r=await fetch('/api/private/data',{credentials:'same-origin',cache:'no-store',redirect:'manual'});if(!r.ok||!r.headers.get('content-type')?.includes('application/json'))return;const d=await r.json();if(!Array.isArray(d.charts)||!Array.isArray(d.catalog))return;enforceAgentScope(d);const publicById=new Map(publicDB.charts.map(c=>[c.id,c]));const privateIds=new Set(d.charts.map(c=>c.id));d.charts=[...d.charts.map(c=>({...c,private:!publicById.has(c.id)||c.points.some(p=>!publicById.get(c.id).points.some(q=>q.source===p.source&&q.model===p.model&&q.effort===p.effort&&q.harness===p.harness&&q.score===p.score&&q.cost===p.cost))})),...publicDB.charts.filter(c=>!privateIds.has(c.id))];d.static_charts={};privateDB=d;login.textContent='🔓';login.title='Sign out';login.setAttribute('aria-label','Sign out');toggle.hidden=false;selectView(true,true);}
  catch(e){/* Public view stays usable when the protected endpoint is unavailable. */}
 }
 window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});

@@ -105,6 +105,7 @@ with sync_playwright() as pw:
                     models.nth(1).click()
                     assert page.locator('svg.series-active').count()==0
                 assert page.evaluate("() => [{provider:'OpenAI',model:'GPT-6 Sol'},{provider:'OpenAI',model:'GPT-6.2 Astra'},{provider:'OpenAI',model:'GPT-6.3 Astra'}].sort(modelCompare).map(m=>m.model).join(',')==='GPT-6.3 Astra,GPT-6.2 Astra,GPT-6 Sol'")
+            assert page.evaluate("() => latestChart([{id:'partial',snapshot:'2026-12-14',version:'5.0.2'},{id:'copilot_aa_union_intelligence_2026-12-14',snapshot:'2026-12-14',version:'5.0'}]).id.includes('_aa_union_')")
             # Linear cost is anchored to zero even when restoring an old URL.
             assert page.evaluate("() => bounds.xmin === 0")
             assert page.locator('#x-min-value').is_disabled()

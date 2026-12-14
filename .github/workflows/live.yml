@@ -59,7 +59,12 @@ jobs:
                   assert response.status==200
                   received=response.read()
                   wanted=Path('site',asset).read_bytes()
-                  assert received==wanted, 'Live asset mismatch: '+asset
+                  if asset=='index.html':
+                      # Cloudflare may inject HTML; confirm release marker and exact versioned asset references instead.
+                      assert ('id="release-version">Build '+build).encode() in received, 'Live HTML release mismatch'
+                      assert ('./app.js?v='+build).encode() in received and ('./style.css?v='+build).encode() in received
+                  else:
+                      assert received==wanted, 'Live asset mismatch: '+asset
                   print('Live',asset,hashlib.sha256(received).hexdigest()[:16])
           for path,extra in [('/api/private/login',{}),('/api/private/status',{}),('/api/private/data',{}),('/api/private/data',{'Cf-Access-Jwt-Assertion':'invalid','Cookie':'CF_Authorization=invalid'}),('/api/private/data?verify=1',{})]:
               with get(path,extra) as r:

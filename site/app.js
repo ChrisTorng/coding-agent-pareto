@@ -111,7 +111,7 @@ function visible(){
  const base=scored(), unique=new Set(frontier(base));
  return base.filter(p=>(pointMode==='all'||unique.has(p))&&p.cost>=bounds.xmin-1e-8&&p.cost<=bounds.xmax+1e-8&&p.score>=bounds.ymin-1e-8&&p.score<=bounds.ymax+1e-8);
 }
-function newestFirst(a,b){return String(b.snapshot).localeCompare(String(a.snapshot))||String(b.version).localeCompare(String(a.version),undefined,{numeric:true})||String(a.id).localeCompare(String(b.id))}
+function newestFirst(a,b){return String(b.snapshot).localeCompare(String(a.snapshot))||Number(b.id.includes('_aa_union_'))-Number(a.id.includes('_aa_union_'))||String(b.version).localeCompare(String(a.version),undefined,{numeric:true})||String(a.id).localeCompare(String(b.id))}
 function latestChart(list){const available=list.filter(c=>!c.locked);return [...(available.length?available:list)].sort(newestFirst)[0]}
 function defaultChart(){const list=charts().filter(c=>!c.locked);return latestChart(list.filter(c=>c.benchmark==='AA Intelligence Index'))||latestChart(list.filter(c=>c.benchmark===list[0]?.benchmark))||latestChart(charts())}
 function setAutoRangeFromSelection(){rangeReset();}
@@ -508,7 +508,7 @@ function costLabel(c){
  if(c.cost_unit==='USD/full_submission_rounded')return 'Official total run cost (rounded)';
  return 'Estimated cost / task';
 }
-function showTip(p,event){const el=$('tooltip');el.hidden=false;el.innerHTML=`<strong>${chart().private?'🔒 Private · ':''}${esc(p.model)} / ${esc(p.effort)}</strong><small>${esc(p.provider)} · ${esc(p.country||'Unknown')} · ${esc(p.harness||'benchmark reference')}</small><div>Score <b>${fmt(p.score)}%</b> · ${costLabel(chart())} <b>${money(p.cost)}</b></div><small>${p.trial_count?`${p.trial_count} trials · ${money(p.total_cost_usd)} total`:`Estimate factor: ×${fmt(p.discount||1)}`}</small>${pointPriceNote(p)?'<small>'+esc(pointPriceNote(p))+'</small>':''}`;moveTip(event)}
+function showTip(p,event){const el=$('tooltip');el.hidden=false;el.innerHTML=`<strong>${chart().private?'🔒 Private · ':''}${esc(p.model)} / ${esc(p.effort)}</strong><small>${esc(p.provider)} · ${esc(p.country||'Unknown')} · ${esc(p.harness||'benchmark reference')}</small><div>Score <b>${fmt(p.score)}%</b> · ${costLabel(chart())} <b>${money(p.cost)}</b></div><small>${p.trial_count?`${p.trial_count} trials · ${money(p.total_cost_usd)} total`:`Estimate factor: ×${fmt(p.discount||1)}`}</small>${p.measurement_version?'<small>Source v'+esc(p.measurement_version)+' · '+esc(p.measurement_snapshot)+(p.measurement_patch_verified?'':' · patch unspecified')+'</small>':''}${pointPriceNote(p)?'<small>'+esc(pointPriceNote(p))+'</small>':''}`;moveTip(event)}
 function moveTip(event){const b=$('tooltip');if(b.hidden)return;const x=event.clientX??innerWidth/2,y=event.clientY??innerHeight/2;b.style.left=Math.max(5,Math.min(innerWidth-b.offsetWidth-5,x+12))+'px';b.style.top=Math.max(5,Math.min(innerHeight-b.offsetHeight-5,y+14))+'px'}
 function hideTip(){$('tooltip').hidden=true}
 function renderTables(points){const sorted=[...points].sort((a,b)=>a.cost-b.cost);
@@ -551,7 +551,7 @@ function renderBenchmarkOptions(){
  for(const b of benchmarks){const o=document.createElement('option');o.value=b;o.textContent=(charts().filter(c=>c.benchmark===b).every(c=>c.private)?'🔒 ':'')+b;(b.startsWith('AA ')?aa:others).append(o)}
  if(aa.children.length)sel.append(aa);if(others.children.length)sel.append(others);renderSnapshotOptions();
 }
-function renderSnapshotOptions(){const c=chart();$('benchmark-picker').value=c.benchmark;const siblings=charts().filter(x=>x.benchmark===c.benchmark).sort(newestFirst);const sel=$('snapshot-picker');sel.replaceChildren(...siblings.map(x=>{const o=document.createElement('option');o.value=x.id;o.textContent=(x.private?'🔒 ':'')+`v${x.version} (${x.snapshot})`+(x.id.endsWith('-csv')?' · legacy CSV':'');return o}));sel.value=c.id;}
+function renderSnapshotOptions(){const c=chart();$('benchmark-picker').value=c.benchmark;const siblings=charts().filter(x=>x.benchmark===c.benchmark).sort(newestFirst);const sel=$('snapshot-picker');sel.replaceChildren(...siblings.map(x=>{const o=document.createElement('option');o.value=x.id;o.textContent=(x.private?'🔒 ':'')+`v${x.version} (${x.snapshot})`+(x.id.includes('_aa_union_')?' · Union':x.id.endsWith('-csv')?' · legacy CSV':'');return o}));sel.value=c.id;}
 function sourceLink(x){const a=document.createElement('a');a.href=x.url;a.textContent=x.label;a.target='_blank';a.rel='noopener';return a;}
 function renderSources(){const c=chart(),bs=$('benchmark-sources'),ps=$('pricing-sources');bs.replaceChildren();ps.replaceChildren();
  const bSources=c.sources||[],costs=(db.platform_sources||{})[platform]||{};
@@ -619,7 +619,7 @@ function attachEvents(){
  obs.observe($('chart-area'));
 }
 async function main(){try{
- const res=await fetch('./data.json?v=20261214-r2',{cache:'no-store'});if(!res.ok)throw Error('HTTP '+res.status);
+ const res=await fetch('./data.json?v=20261214-r3',{cache:'no-store'});if(!res.ok)throw Error('HTTP '+res.status);
  publicDB=await res.json();db=publicDB;if(!db.catalog?.length||!db.charts?.length)throw Error('Missing catalog data');
  attachEvents();let q=new URLSearchParams(location.search);try{const pending=sessionStorage.getItem('pareto-login-view');if(pending&&!q.size){q=new URLSearchParams(pending);sessionStorage.removeItem('pareto-login-view')}}catch{}
  setupPrivateAccess();

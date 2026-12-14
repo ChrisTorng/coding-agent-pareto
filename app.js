@@ -381,12 +381,12 @@ function bindLegend(s,el,k,target){
  const sync=()=>{el.setAttribute('aria-pressed',String(pressed()));el.classList.toggle('legend-selected',pressed());if(k==='sweet')el.classList.toggle('sweet-selected',pressed())};
  const hover=()=>{hideTip();highlight(s,target)};
  const clear=()=>clearSeries(s);
- const toggle=()=>{if(k==='sweet'){sweetSpotEnabled=!sweetSpotEnabled;s.classList.toggle('sweet-enabled',sweetSpotEnabled);writeQuery()}else if(pressed())pinnedLegend.delete(k);else pinnedLegend.add(k);sync();clear()};
+ const toggle=()=>{if(k==='sweet'){sweetSpotEnabled=!sweetSpotEnabled;s.classList.toggle('sweet-enabled',sweetSpotEnabled);writeQuery()}else if(pressed())pinnedLegend.delete(k);else pinnedLegend.add(k);sync();s.relayoutLabels?.();clear()};
  sync();el.title=[el.title,'Hover to preview; click to pin or unpin (multiple selections allowed)'].filter(Boolean).join('\n');
  el.addEventListener('mouseenter',hover);el.addEventListener('mouseleave',clear);el.addEventListener('focus',hover);el.addEventListener('blur',clear);el.addEventListener('click',toggle);el.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();toggle()}});
 }
 function bindHighlight(el,activate,clear){el.addEventListener('mouseenter',activate);el.addEventListener('mouseleave',clear);el.addEventListener('focus',activate);el.addEventListener('blur',clear);el.addEventListener('click',activate);el.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();activate(e)}})}
-function placeChartLabels(items, plot, mobile, points) {
+function placeChartLabels(items, plot, mobile, points, focused=false) {
  const gap=mobile?15:17, top=plot.y+gap, bottom=plot.y+plot.h-5, left=plot.x+3, right=plot.x+plot.w-3;
  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
  const sort=(a,b)=>a.y-b.y||a.x-b.x||a.label.localeCompare(b.label);
@@ -400,7 +400,7 @@ function placeChartLabels(items, plot, mobile, points) {
   return side(a,e,b)*side(a,e,f)<-1e-6&&side(b,f,a)*side(b,f,e)<-1e-6;
  };
  // Reserve an ordered row for each frontier label, so nearby frontier points never swap vertical order.
- const ordered=front.length>0&&(front.length-1)*gap<=bottom-top;
+ const ordered=!focused&&front.length>0&&(front.length-1)*gap<=bottom-top;
  const rows=[];
  if(ordered){
   for(let i=0;i<front.length;i++)rows.push(Math.max(top+i*gap,Math.min(bottom-(front.length-1-i)*gap,front[i].y+4)));
@@ -409,19 +409,37 @@ function placeChartLabels(items, plot, mobile, points) {
  function place(a,row){
   if(a.w>right-left)return;
   const ideal=clamp(a.y+4,top,bottom);
-  const baselines=row==null?[ideal,top,bottom]:[row];
-  if(row==null)for(let d=gap;d<=bottom-top+gap;d+=gap){baselines.push(clamp(ideal-d,top,bottom),clamp(ideal+d,top,bottom))}
-  const xs=[a.x+9,a.x-a.w-9, a.x-a.w/2].map(v=>clamp(v,left,right-a.w));
+  const ys=[ideal,top,bottom];
+  for(let d=gap;d<=bottom-top+gap;d+=gap)ys.push(clamp(ideal-d,top,bottom),clamp(ideal+d,top,bottom));
+  const xs=[a.x+9,a.x-a.w-9,a.x-a.w/2].map(v=>clamp(v,left,right-a.w));
+  // Selected labels can also use adjacent columns and the free space on either side.
+  if(focused)for(const d of [20,48,90,a.w/2,a.w])xs.push(clamp(a.x+9+d,left,right-a.w),clamp(a.x-a.w-9-d,left,right-a.w));
   let best=null, score=Infinity;
-  for(const ly of new Set(baselines))for(const lx of new Set(xs)){
-   const c={...a,lx,ly};
-   if(placed.some(b=>overlap(c,b)&&Math.abs(c.ly-b.ly)<gap))continue;
-   const inverted=placed.filter(b=>overlap(c,b)&&(c.y-b.y)*(c.ly-b.ly)<0).length;
-   const covered=points.filter(p=>boxContains(p,c)).length;
-   const crossing=placed.filter(b=>crosses(c,b)).length;
-   const e=end(c), distance=Math.hypot(e.x-a.x,e.y-a.y);
-   const cost=distance+Math.abs(ly-ideal)*.25+covered*35+crossing*1000+inverted*120+(lx<a.x?1:0);
-   if(cost<score){best=c;score=cost}
+  function search(baselines,columns,allowOverlap=false){
+   for(const ly of new Set(baselines))for(const lx of new Set(columns)){
+    const c={...a,lx,ly};
+    const collisions=placed.filter(b=>overlap(c,b)&&Math.abs(c.ly-b.ly)<gap);
+    if(collisions.length&&!allowOverlap)continue;
+    const inverted=placed.filter(b=>overlap(c,b)&&(c.y-b.y)*(c.ly-b.ly)<0).length;
+    const covered=points.filter(p=>boxContains(p,c)).length;
+    const crossing=placed.filter(b=>crosses(c,b)).length;
+    const e=end(c), distance=Math.hypot(e.x-a.x,e.y-a.y);
+    const area=collisions.reduce((sum,b)=>sum+Math.max(0,Math.min(c.lx+c.w,b.lx+b.w)-Math.max(c.lx,b.lx))*Math.max(0,gap-Math.abs(c.ly-b.ly)),0);
+    const cost=distance+Math.abs(ly-ideal)*.25+covered*35+crossing*(focused?250:1000)+inverted*(focused?70:120)+(lx<a.x?1:0)+collisions.length*10000+area*10;
+    if(cost<score){best=c;score=cost}
+   }
+  }
+  search(row==null?ys:[row],xs);
+  // A reserved frontier row is a preference, never a reason to drop a label.
+  if(!best&&row!=null)search(ys,xs);
+  if(!best&&focused){
+   const gridX=[left,right-a.w],gridY=[...ys];
+   for(let x=left;x<=right-a.w;x+=Math.max(12,Math.round(a.w/4)))gridX.push(x);
+   for(let y=top;y<=bottom;y+=gap)gridY.push(y);
+   for(const b of placed){gridX.push(clamp(b.lx-a.w-4,left,right-a.w),clamp(b.lx+b.w+4,left,right-a.w));gridY.push(clamp(b.ly-gap,top,bottom),clamp(b.ly+gap,top,bottom))}
+   search(gridY,gridX);
+   // On extremely small/dense plots prefer the least-overlapping label to silently dropping it.
+   if(!best)search(gridY,gridX,true);
   }
   if(best)placed.push(best);
  }
@@ -485,20 +503,48 @@ function graph(points){
     if(labelMode==='none'||paretoLabelsOnly&&!front.has(p))continue;
     const label=p.model+(p.effort&&p.effort!=='default'?' / '+p.effort:'');
     const node=txt(family,0,0,label,{class:'svg-label'+memberClass,fill:col,visibility:'hidden'});
-    const width=Math.ceil(node.getComputedTextLength())+6;
-    labelItems.push({x,y,label,w:width,node,family,col,isFront,isSweet});
+    labelItems.push({x,y,label,node,family,col,isFront,isSweet,id});
   }
  }
- for(const a of placeChartLabels(labelItems,plot,mobile,points.map(p=>({x:xp(p.cost),y:yp(p.score)})))){
-  a.node.setAttribute('x',a.lx+2);a.node.setAttribute('y',a.ly);a.node.removeAttribute('visibility');
-  const dx=a.end.x-a.x,dy=a.end.y-a.y,dist=Math.hypot(dx,dy);
-  if(dist>11){
-   const r=mobile?5:4.8;
-   const leader=svg('line',{x1:a.x+dx*r/dist,y1:a.y+dy*r/dist,x2:a.end.x,y2:a.end.y,stroke:a.col,'stroke-width':.8,'stroke-opacity':.8,'pointer-events':'none',class:'label-leader'+(a.isFront?' frontier-member':'')+(a.isSweet?' sweet-member':'')});
-   a.family.insertBefore(leader,a.node);
+ // Reflow labels only when a persistent legend selection changes, never on hover.
+ // Keep every label node available even if the full dense layout cannot fit it.
+ s.relayoutLabels=()=>{
+  const ids=new Set();let pareto=false,sweet=false;
+  for(const [k,t] of s.legendEntries||[]){
+   if(!(k==='sweet'?sweetSpotEnabled:pinnedLegend.has(k)))continue;
+   if(t.kind==='pareto')pareto=true;else if(t.kind==='sweet')sweet=true;else for(const id of t.ids)ids.add(id);
   }
- }
- for(const a of labelItems)if(a.node.hasAttribute('visibility'))a.node.remove();
+  const focused=ids.size>0||pareto||sweet;
+  const active=a=>!focused||ids.has(a.id)||(pareto&&a.isFront)||(sweet&&a.isSweet);
+  for(const a of labelItems){
+   a.node.setAttribute('visibility','hidden');a.node.style.removeProperty('font-size');a.node.style.removeProperty('font-weight');
+   a.leader?.remove();a.leader=null;
+  }
+  const selected=labelItems.filter(active);
+  for(const a of selected){
+   // Reserve bold text width so highlighting does not cause overlaps.
+   a.node.style.fontWeight='800';
+   a.w=Math.ceil(a.node.getComputedTextLength())+6;
+   const maxWidth=plot.w-6;
+   if(focused&&a.w>maxWidth&&maxWidth>8){
+    const size=parseFloat(getComputedStyle(a.node).fontSize)||13;
+    a.node.style.fontSize=Math.max(1,size*(maxWidth-6)/Math.max(1,a.w-6))+'px';
+    a.w=Math.min(maxWidth,Math.ceil(a.node.getComputedTextLength())+6);
+   }
+   a.node.style.removeProperty('font-weight');
+  }
+  const obstacles=focused?selected.map(a=>({x:a.x,y:a.y})):points.map(p=>({x:xp(p.cost),y:yp(p.score)}));
+  for(const a of placeChartLabels(selected,plot,mobile,obstacles,focused)){
+   a.node.setAttribute('x',a.lx+2);a.node.setAttribute('y',a.ly);a.node.removeAttribute('visibility');
+   const dx=a.end.x-a.x,dy=a.end.y-a.y,dist=Math.hypot(dx,dy);
+   if(dist>11){
+    const r=mobile?5:4.8;
+    const leader=svg('line',{x1:a.x+dx*r/dist,y1:a.y+dy*r/dist,x2:a.end.x,y2:a.end.y,stroke:a.col,'stroke-width':.8,'stroke-opacity':.8,'pointer-events':'none',class:'label-leader'+(a.isFront?' frontier-member':'')+(a.isSweet?' sweet-member':'')});
+    a.family.insertBefore(leader,a.node);
+    labelItems.find(item=>item.node===a.node).leader=leader;
+   }
+  }
+ };
  const legend=$('chart-legend');legend.replaceChildren();s.legendEntries=new Map();const providers=[...new Set(points.map(p=>p.provider))].sort(vendorCompare);
  const makeLegend=(label,title)=>{const group=document.createElement('span');group.className='legend-section';const h=document.createElement('b');h.textContent=title;group.append(h);legend.append(group);return group};
  const vendorLegend=makeLegend('vendor','Vendors');for(const pr of providers){const e=document.createElement('span');e.className='legend-item';const sample=document.createElementNS($ns,'svg');sample.setAttribute('viewBox','0 0 28 28');const shape=vendorShape(pr);const p=points.find(x=>x.provider===pr);if(shape==='circle')svg('circle',{cx:14,cy:14,r:8,fill:baseColor(p)},sample);else svg('path',{d:markerPath(shape,14,14,9),fill:baseColor(p)},sample);e.append(sample,document.createTextNode(pr));e.tabIndex=0;e.setAttribute('role','button');e.setAttribute('aria-label','Highlight '+pr);bindLegend(s,e,'vendor:'+pr,{kind:'series',ids:[...groups].filter(([,ps])=>ps[0].provider===pr).map(([id])=>id)});vendorLegend.append(e)}
@@ -509,7 +555,7 @@ function graph(points){
   vendorLegend.append(item)
  }
  const modelLegend=makeLegend('models','Models');for(const [id,series] of [...groups].sort((a,b)=>modelCompare(a[1][0],b[1][0])||a[0].localeCompare(b[0]))){const p=series[0],e=document.createElement('span');e.className='legend-item';const sw=document.createElement('i');sw.style.background=baseColor(p);e.append(sw,document.createTextNode(p.model+(chart().separate_agents&&p.harness?' / '+p.harness:'')+(p.discount<1?' −'+fmt((1-p.discount)*100)+'%':'')));e.title=pointPriceNote(p);e.tabIndex=0;e.setAttribute('role','button');e.setAttribute('aria-label','Highlight '+p.model+(chart().separate_agents?' / '+(p.harness||''):''));bindLegend(s,e,'model:'+id,{kind:'series',ids:[id]});modelLegend.append(e)}
- clearSeries(s);
+ s.relayoutLabels();clearSeries(s);
  if(chart().points.some(p=>p.model==='Copilot Fusion'&&p.discount<1)&&promotionFor('Copilot Fusion')){
   const label=document.createElement('label');label.className='legend-item';label.title='Recalculate costs and frontier for the documented Fusion discount; snapshot preserves original estimates.';label.append(document.createTextNode('Price '));
   const select=document.createElement('select');select.id='price-view';select.setAttribute('aria-label','Promotion price view');
@@ -634,7 +680,7 @@ function attachEvents(){
  obs.observe($('chart-area'));
 }
 async function main(){try{
- const res=await fetch('./data.json?v=20261214-r5',{cache:'no-store'});if(!res.ok)throw Error('HTTP '+res.status);
+ const res=await fetch('./data.json?v=20261214-r6',{cache:'no-store'});if(!res.ok)throw Error('HTTP '+res.status);
  publicDB=enforceAgentScope(await res.json());db=publicDB;if(!db.catalog?.length||!db.charts?.length)throw Error('Missing catalog data');
  attachEvents();let q=new URLSearchParams(location.search);try{const pending=sessionStorage.getItem('pareto-login-view');if(pending&&!q.size){q=new URLSearchParams(pending);sessionStorage.removeItem('pareto-login-view')}}catch{}
  setupPrivateAccess();

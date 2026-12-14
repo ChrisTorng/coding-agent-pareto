@@ -11,6 +11,10 @@ private=json.loads(json.dumps(data))
 c=json.loads(json.dumps(data['charts'][0]))
 c.update(id='synthetic_private_test',benchmark='AA Intelligence Index',version='0.0-test',label='Synthetic test benchmark',snapshot='2099-01-01')
 private['charts'].append(c)
+# Authenticated version can contain additional private measurements without duplicating the public entry.
+extra=json.loads(json.dumps(private['charts'][0]['points'][0]))
+extra.update(effort='synthetic-private-effort',source='https://example.com/private')
+private['charts'][0]['points'].append(extra)
 data['locked_charts'].append({k:c[k] for k in ('id','benchmark','version','snapshot','platforms')}|{'models':[{'provider':'Synthetic Vendor','model':'Synthetic Model'}]})
 # Check the icon geometry independently of rendering and browser size.
 ns={'s':'http://www.w3.org/2000/svg'}
@@ -61,16 +65,17 @@ with sync_playwright() as pw:
             page.locator('#chart-area svg').wait_for()
             if logged:
                 page.locator('#public-only').wait_for()
+                assert page.evaluate("() => db.charts[0].points.some(p=>p.effort==='synthetic-private-effort')")
                 page.locator('#benchmark-picker').select_option('AA Intelligence Index')
-                page.locator('#snapshot-picker').select_option('synthetic_private_test')
+                page.locator('#version-picker').select_option('synthetic_private_test')
                 assert page.locator('#private-badge').is_visible()
                 assert page.locator('#rows tr').count()>0
                 page.locator('#public-only').click()
             else:
                 assert not page.locator('#public-only').is_visible()
                 page.locator('#benchmark-picker').select_option('AA Intelligence Index')
-                page.locator('#snapshot-picker').select_option('synthetic_private_test')
-            assert '🔒' in page.locator('#snapshot-picker option:checked').inner_text()
+                page.locator('#version-picker').select_option('synthetic_private_test')
+            assert '🔒' in page.locator('#version-picker option:checked').inner_text()
             assert '🔒' in page.locator('#benchmark-picker option:checked').inner_text()
             assert page.locator('#locked-message').is_visible()
             assert page.locator('#chart-area svg').count()==0
@@ -80,11 +85,11 @@ with sync_playwright() as pw:
             for id in ('reset-range','range-mode','point-mode','label-mode','x-min-value','y-max-grip','export-action','select-all'):
                 assert page.locator('#'+id).is_disabled(),id
             assert page.locator('#benchmark-picker').is_enabled()
-            assert page.locator('#snapshot-picker').is_enabled()
+            assert page.locator('#version-picker').is_enabled()
             if logged:
                 page.locator('#unlock-chart').click()
                 assert page.locator('#chart-area svg').is_visible()
-                assert page.locator('#snapshot-picker').input_value()=='synthetic_private_test'
+                assert page.locator('#version-picker').input_value()=='synthetic_private_test'
                 assert page.locator('#export-action').is_enabled()
                 assert page.locator('#rows tr').count()>0
                 page.locator('#public-only').click()
@@ -105,7 +110,7 @@ with sync_playwright() as pw:
                     models.nth(1).click()
                     assert page.locator('svg.series-active').count()==0
                 assert page.evaluate("() => [{provider:'OpenAI',model:'GPT-6 Sol'},{provider:'OpenAI',model:'GPT-6.2 Astra'},{provider:'OpenAI',model:'GPT-6.3 Astra'}].sort(modelCompare).map(m=>m.model).join(',')==='GPT-6.3 Astra,GPT-6.2 Astra,GPT-6 Sol'")
-            assert page.evaluate("() => latestChart([{id:'partial',snapshot:'2026-12-14',version:'5.0.2'},{id:'copilot_aa_union_intelligence_2026-12-14',snapshot:'2026-12-14',version:'5.0'}]).id.includes('_aa_union_')")
+            assert page.evaluate("() => latestChart([{id:'partial',snapshot:'2026-12-14',version:'5.0.2'},{id:'api',snapshot:'2026-12-14',version:'5.0',coverage_default:true}]).id==='api'")
             # Linear cost is anchored to zero even when restoring an old URL.
             assert page.evaluate("() => bounds.xmin === 0")
             assert page.locator('#x-min-value').is_disabled()
@@ -117,11 +122,13 @@ with sync_playwright() as pw:
             assert page.locator('#x-min-grip').is_enabled()
             assert page.evaluate("() => {setCostScale('linear');return bounds.xmin===0}")
             assert page.locator('#x-min-value').is_disabled()
-            # Both public and locked snapshots follow descending capture date.
+            # Both public and locked versions follow descending update date; one entry per version.
             for benchmark in page.locator('#benchmark-picker option').evaluate_all('es=>es.map(e=>e.value)'):
                 page.locator('#benchmark-picker').select_option(benchmark)
-                dates=page.locator('#snapshot-picker option').evaluate_all(r"es=>es.map(e=>e.textContent.match(/[0-9]{4}-[0-9]{2}-[0-9]{2}/)?.[0])")
+                dates=page.locator('#version-picker option').evaluate_all(r"es=>es.map(e=>e.textContent.match(/[0-9]{4}-[0-9]{2}-[0-9]{2}/)?.[0])")
                 assert dates==sorted(dates,reverse=True),dates
+                versions=page.locator('#version-picker option').evaluate_all(r"es=>es.map(e=>e.textContent.match(/v([^ ]+)/)?.[1])")
+                assert len(set(versions))==len(versions),versions
             page.locator('.brand').hover()
             assert page.locator('.brand').evaluate("e=>getComputedStyle(e).textDecorationLine")=='none'
             assert page.locator('.brand .mark').get_attribute('src')==page.locator('link[rel=icon]').get_attribute('href')

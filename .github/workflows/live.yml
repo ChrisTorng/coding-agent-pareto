@@ -86,8 +86,11 @@ jobs:
                   assert page.locator('#private-login').is_visible()
                   assert not page.locator('#public-only').is_visible()
                   assert page.locator('#benchmark-picker option[value="AA Intelligence Index"]').count()==1
+                  assert page.locator('label:has(#version-picker)').inner_text().startswith('Version')
                   page.locator('#benchmark-picker').select_option('AA Intelligence Index')
                   assert page.locator('#locked-message').is_visible()
+                  versions=page.locator('#version-picker option').evaluate_all(r"es=>es.map(e=>e.textContent.match(/v([^ ]+)/)?.[1])")
+                  assert len(versions)==len(set(versions)),versions
                   assert page.locator('#chart-area svg').count()==0
                   assert page.locator('#export-action').is_disabled()
                   assert page.locator('#chart-legend').is_visible()

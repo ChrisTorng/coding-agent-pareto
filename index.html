@@ -5,7 +5,7 @@
   <title>Coding Agent Pareto · Interactive Benchmarks</title>
   <meta name="description" content="Compare coding agent models by benchmark, company, effort and cost with interactive axis filters.">
   <link rel="icon" type="image/svg+xml" href="./pareto-sweet-spot-v4.svg">
-  <link rel="stylesheet" href="./style.css?v=20261214-r3">
+  <link rel="stylesheet" href="./style.css?v=20261214-r4">
 </head>
 <body>
 <header class="site-header">
@@ -40,7 +40,7 @@
         <div class="selectors" role="group" aria-label="Chart settings">
           <label class="select-field fullscreen-platform">Coding agent<select id="platform-full"><option value="Copilot">GitHub Copilot</option><option>Kiro</option><option>Claude Code</option></select></label>
           <label class="select-field benchmark-field">Benchmark<select id="benchmark-picker"></select></label>
-          <label class="select-field snapshot-field">Snapshot<select id="snapshot-picker"></select></label>
+          <label class="select-field snapshot-field">Version<select id="version-picker"></select></label>
           <button id="mobile-settings" type="button" class="subtle mobile-only" aria-expanded="false" aria-label="Chart settings">Settings</button>
           <fieldset class="compact-choice"><legend>Cost scale</legend><label><input type="radio" name="cost-scale" value="linear" checked> Linear</label><label><input type="radio" name="cost-scale" value="log"> Log</label></fieldset>
           <label class="choice-field"><input id="label-mode" type="checkbox" checked> Labels</label>
@@ -90,7 +90,7 @@
     </div>
   </div>
 </main>
-<footer><span id="release-version">Build 20261214-r3</span> · Data & historical source files: <a href="https://github.com/ChrisTorng/coding-agent-pareto-public">GitHub</a> · <a href="https://christorng.idv.tw/">About</a></footer>
-<script src="./app.js?v=20261214-r3" defer></script>
+<footer><span id="release-version">Build 20261214-r4</span> · Data & historical source files: <a href="https://github.com/ChrisTorng/coding-agent-pareto-public">GitHub</a> · <a href="https://christorng.idv.tw/">About</a></footer>
+<script src="./app.js?v=20261214-r4" defer></script>
 </body>
 </html>

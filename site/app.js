@@ -91,7 +91,7 @@ function canAdjustPoint(p,promo,c){
  if(!['github copilot','github copilot cli','copilot cli','copilot-cli'].includes(String(p.harness||'').trim().toLowerCase()))return false;
  const source=String(p.source||'');
  return (c.benchmark==='AA Coding Agent Index'&&['2.0','2.1'].includes(String(c.version))&&source.startsWith('https://artificialanalysis.ai/'))||
- (c.benchmark==='Terminal-Bench'&&String(c.version)==='4.1'&&(source.startsWith('https://www.tbench.ai/')||source.startsWith('https://github.com/harbor-framework/terminal-bench/')));
+ (['Terminal-Bench','Terminal-Bench 4.1 per trial'].includes(c.benchmark)&&String(c.version)==='4.1'&&(source.startsWith('https://www.tbench.ai/')||source.startsWith('https://github.com/harbor-framework/terminal-bench/')));
 }
 function effectivePoint(p,promo,mode,day,c){
  if(!canAdjustPoint(p,promo,c)||mode==='snapshot')return p;

@@ -73,7 +73,7 @@ function chart(){return charts().find(c=>c.id===chartId)||charts()[0];}
 // with an explicit undiscounted benchmark baseline may change plotted costs.
 let priceView='current';
 const pricePointCache=new WeakMap();
-function pricingDay(){const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')}
+function pricingDay(){const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());const part=t=>parts.find(p=>p.type===t).value;return part('year')+'-'+part('month')+'-'+part('day')}
 function platformPromos(){return (db.promos||[]).filter(p=>(p.platform||'Copilot')===platform)}
 function promotionFor(model){return platformPromos().find(p=>p.models?.includes(model)||p.label===model)}
 function promoState(p,day=pricingDay()){
@@ -81,15 +81,28 @@ function promoState(p,day=pricingDay()){
  if(p.start&&day<p.start)return 'upcoming';
  return p.until?'active':'conditional';
 }
-function effectivePoint(p,promo,mode,day){
- if(!promo||p.model!=='Copilot Fusion'||!(p.discount<1)||!Number.isFinite(p.base_cost)||mode==='snapshot')return p;
+// Only apply a uniform task-cost discount to a documented regular-price basis.
+// AA Coding Agent Index and the official Terminal-Bench 4.1 Fusion result use
+// list API rates (GitHub's 2026-12-04 comparison); historic pre-adjusted rows
+// explicitly carry their original estimate. Other billing schemes are not inferred.
+function canAdjustPoint(p,promo,c){
+ if(!promo||p.model!=='Copilot Fusion'||!Number.isFinite(p.base_cost)||p.base_cost<0)return false;
+ if(p.discount<1)return true;
+ if(!['github copilot','github copilot cli','copilot cli','copilot-cli'].includes(String(p.harness||'').trim().toLowerCase()))return false;
+ const source=String(p.source||'');
+ return (c.benchmark==='AA Coding Agent Index'&&['2.0','2.1'].includes(String(c.version))&&source.startsWith('https://artificialanalysis.ai/'))||
+ (c.benchmark==='Terminal-Bench'&&String(c.version)==='4.1'&&(source.startsWith('https://www.tbench.ai/')||source.startsWith('https://github.com/harbor-framework/terminal-bench/')));
+}
+function effectivePoint(p,promo,mode,day,c){
+ if(!canAdjustPoint(p,promo,c)||mode==='snapshot')return p;
  const factor=mode==='current'&&promoState(promo,day)==='active'?(promo.factor??p.discount):1;
+ if(!Number.isFinite(factor)||factor<=0||factor>1)return p;
  return {...p,cost:p.base_cost*factor,discount:factor};
 }
 function viewPoints(){
  const c=chart(),day=pricingDay(),stamp=priceView+'|'+platform+'|'+day;
  const cached=pricePointCache.get(c);if(cached?.stamp===stamp)return cached.points;
- const points=c.points.map(p=>effectivePoint(p,promotionFor(p.model),priceView,day));
+ const points=c.points.map(p=>effectivePoint(p,promotionFor(p.model),priceView,day,c));
  pricePointCache.set(c,{stamp,points});return points;
 }
 function scored(){return viewPoints().filter(p=>chosen.has(key(p)));}
@@ -99,7 +112,7 @@ function priceTerms(p){
 }
 function pointPriceNote(p){
  const offer=promotionFor(p.model);if(!offer)return '';
- if(p.model==='Copilot Fusion'&&Number.isFinite(p.base_cost)&&chart().points.some(x=>x.model===p.model&&x.discount<1))
+ if(canAdjustPoint(p,offer,chart()))
   return 'Regular estimate '+money(p.base_cost)+' · '+(p.discount<1?'−'+fmt((1-p.discount)*100)+'% applied':'No discount applied')+' · '+priceTerms(offer)+(priceView==='snapshot'?' · Historical estimate':'');
  return priceTerms(offer)+' · Not applied to the plotted reference cost';
 }
@@ -556,7 +569,7 @@ function graph(points){
  }
  const modelLegend=makeLegend('models','Models');for(const [id,series] of [...groups].sort((a,b)=>modelCompare(a[1][0],b[1][0])||a[0].localeCompare(b[0]))){const p=series[0],e=document.createElement('span');e.className='legend-item';const sw=document.createElement('i');sw.style.background=baseColor(p);e.append(sw,document.createTextNode(p.model+(chart().separate_agents&&p.harness?' / '+p.harness:'')+(p.discount<1?' −'+fmt((1-p.discount)*100)+'%':'')));e.title=pointPriceNote(p);e.tabIndex=0;e.setAttribute('role','button');e.setAttribute('aria-label','Highlight '+p.model+(chart().separate_agents?' / '+(p.harness||''):''));bindLegend(s,e,'model:'+id,{kind:'series',ids:[id]});modelLegend.append(e)}
  s.relayoutLabels();clearSeries(s);
- if(chart().points.some(p=>p.model==='Copilot Fusion'&&p.discount<1)&&promotionFor('Copilot Fusion')){
+ if(chart().points.some(p=>canAdjustPoint(p,promotionFor(p.model),chart()))){
   const label=document.createElement('label');label.className='legend-item';label.title='Recalculate costs and frontier for the documented Fusion discount; snapshot preserves original estimates.';label.append(document.createTextNode('Price '));
   const select=document.createElement('select');select.id='price-view';select.setAttribute('aria-label','Promotion price view');
   for(const [value,name] of [['current','Current'],['regular','No promo'],['snapshot','Snapshot']]){const opt=document.createElement('option');opt.value=value;opt.textContent=name;select.append(opt)}
@@ -569,7 +582,7 @@ function costLabel(c){
  if(c.cost_unit==='USD/full_submission_rounded')return 'Official total run cost (rounded)';
  return 'Estimated cost / task';
 }
-function showTip(p,event){const el=$('tooltip');el.hidden=false;el.innerHTML=`<strong>${chart().private?'🔒 Private · ':''}${esc(p.model)} / ${esc(p.effort)}</strong><small>${esc(p.provider)} · ${esc(p.country||'Unknown')} · ${esc(p.harness||'benchmark reference')}</small><div>Score <b>${fmt(p.score)}%</b> · ${costLabel(chart())} <b>${money(p.cost)}</b></div><small>${p.trial_count?`${p.trial_count} trials · ${money(p.total_cost_usd)} total`:`Estimate factor: ×${fmt(p.discount||1)}`}</small>${p.measurement_version?'<small>Source v'+esc(p.measurement_version)+' · '+esc(p.measurement_snapshot)+(p.measurement_patch_verified?'':' · patch unspecified')+'</small>':''}${pointPriceNote(p)?'<small>'+esc(pointPriceNote(p))+'</small>':''}`;moveTip(event)}
+function showTip(p,event){const el=$('tooltip');el.hidden=false;el.innerHTML=`<strong>${chart().private?'🔒 Private · ':''}${esc(p.model)} / ${esc(p.effort)}</strong><small>${esc(p.provider)} · ${esc(p.country||'Unknown')} · ${esc(p.harness||'benchmark reference')}</small><div>Score <b>${fmt(p.score)}%</b> · ${costLabel(chart())} <b>${money(p.cost)}</b></div><small>${p.trial_count?`${p.trial_count} trials · ${money(p.total_cost_usd)} reported total`:`Estimate factor: ×${fmt(p.discount||1)}`}</small>${p.measurement_version?'<small>Source v'+esc(p.measurement_version)+' · '+esc(p.measurement_snapshot)+(p.measurement_patch_verified?'':' · patch unspecified')+'</small>':''}${pointPriceNote(p)?'<small>'+esc(pointPriceNote(p))+'</small>':''}`;moveTip(event)}
 function moveTip(event){const b=$('tooltip');if(b.hidden)return;const x=event.clientX??innerWidth/2,y=event.clientY??innerHeight/2;b.style.left=Math.max(5,Math.min(innerWidth-b.offsetWidth-5,x+12))+'px';b.style.top=Math.max(5,Math.min(innerHeight-b.offsetHeight-5,y+14))+'px'}
 function hideTip(){$('tooltip').hidden=true}
 function renderTables(points){const sorted=[...points].sort((a,b)=>a.cost-b.cost);
@@ -653,6 +666,9 @@ async function exportFile(){const k=$('export-kind').value,c=chart();if(c.locked
 function syncFullscreenButton(){const active=Boolean(document.fullscreenElement||$('chart-card').classList.contains('fullscreen-fallback'));const button=$('fullscreen-toggle');button.textContent=active?'×':'⛶';button.title=active?'Exit fullscreen':'Enter fullscreen';button.setAttribute('aria-label',button.title);}
 async function fullscreenToggle(){const card=$('chart-card');if(document.fullscreenElement){await document.exitFullscreen()}else if(card.classList.contains('fullscreen-fallback')){card.classList.remove('fullscreen-fallback')}else{try{if(!card.requestFullscreen)throw Error('Fullscreen unavailable');await card.requestFullscreen()}catch{card.classList.add('fullscreen-fallback')}}syncFullscreenButton();setTimeout(()=>renderContent(),100)}
 function attachEvents(){
+ let lastPricingDay=pricingDay();
+ const refreshPricingDay=()=>{const day=pricingDay();if(day===lastPricingDay)return;lastPricingDay=day;if(db&&chart()){hideTip();if(!chart().locked)rangeReset();renderAll();writeQuery()}};
+ window.addEventListener('focus',refreshPricingDay);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshPricingDay()});setInterval(refreshPricingDay,60000);
  document.querySelectorAll('.platform-btn').forEach(b=>b.addEventListener('click',()=>choosePlatform(b.dataset.platform)));
  $('platform-full').addEventListener('change',e=>choosePlatform(e.target.value));
  $('benchmark-picker').addEventListener('change',e=>{const c=latestChart(charts().filter(c=>c.benchmark===e.target.value));if(c)setChart(c.id)});

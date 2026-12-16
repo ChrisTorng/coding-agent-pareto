@@ -18,6 +18,14 @@ for model,offset in [('Synthetic Alpha',0),('Synthetic Beta',4),('Synthetic Gamm
     for i,effort in enumerate(('low','medium','high','xhigh','max')):
         c['points'].append({'provider':m['provider'],'model':model,'country':'US','china':False,'harness':'AA model evaluation','effort':effort,'score':40+i*4+offset,'cost':0.2+i*.22+offset*.015,'discount':1,'base_cost':0.2+i*.22+offset*.015,'source':'https://example.com/synthetic'})
 private['charts'].append(c)
+# Supply a synthetic cross-agent AA result for the authenticated default.
+# The public manifest contains only benchmark/model identities, no actual values.
+aa_manifest=next(x for x in data['locked_charts'] if x['benchmark']=='AA Coding Agent Index' and x['version']=='2.1')
+aa_chart=json.loads(json.dumps(data['charts'][0]))
+aa_chart.update({k:aa_manifest[k] for k in ('id','benchmark','version','snapshot','platforms')})
+aa_chart.update(label='Synthetic cross-agent benchmark',separate_agents=True)
+aa_chart['points']=[{**private['charts'][0]['points'][0], 'harness':'Synthetic Agent','score':42,'cost':0.25,'base_cost':0.25,'discount':1,'source':'https://example.com/synthetic-aa'}]
+private['charts'].append(aa_chart)
 # Authenticated version can contain additional private measurements without duplicating the public entry.
 extra=json.loads(json.dumps(private['charts'][0]['points'][0]))
 extra.update(effort='synthetic-private-effort',source='https://example.com/private')
@@ -78,6 +86,7 @@ with sync_playwright() as pw:
             assert page.locator('#benchmark-picker option[value="AA Intelligence Index"]').count()==0
             if logged:
                 page.locator('#public-only').wait_for()
+                assert page.locator('#benchmark-picker').input_value()=='AA Coding Agent Index'
                 assert page.evaluate("() => db.charts[0].points.some(p=>p.effort==='synthetic-private-effort')")
                 assert page.evaluate("() => !db.charts.some(c=>c.platforms[0]!=='All'&&c.points.some(p=>p.harness==='Codex'))")
                 page.locator('.platform-btn[data-platform=Copilot]').click()

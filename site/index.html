@@ -5,14 +5,15 @@
   <title>Coding Agent Pareto · Interactive Benchmarks</title>
   <meta name="description" content="Compare coding agent models by benchmark, company, effort and cost with interactive axis filters.">
   <link rel="icon" type="image/svg+xml" href="./pareto-sweet-spot-v4.svg">
-  <link rel="stylesheet" href="./style.css?v=20261214-r6">
+  <link rel="stylesheet" href="./style.css?v=20261216-r1">
 </head>
 <body>
 <header class="site-header">
   <div class="head-wrap">
     <a class="brand" href="./"><img class="mark" src="./pareto-sweet-spot-v4.svg" width="28" height="28" alt=""><span><strong>Coding Agent Pareto</strong><small>Cost × coding ability</small></span></a>
     <nav class="platform-switch" aria-label="Coding agent platform">
-      <button type="button" class="platform-btn active" data-platform="Copilot">GitHub Copilot</button>
+      <button type="button" class="platform-btn active" data-platform="All">All</button>
+      <button type="button" class="platform-btn" data-platform="Copilot">GitHub Copilot</button>
       <button type="button" class="platform-btn" data-platform="Kiro">Kiro</button>
       <button type="button" class="platform-btn" data-platform="Claude Code">Claude Code</button>
     </nav>
@@ -34,11 +35,11 @@
     <div class="main-column">
       <section class="chart-card card" id="chart-card">
         <div class="chart-heading">
-          <div class="chart-identity"><span id="private-badge" class="private-badge" hidden>🔒 Private</span><strong id="platform-heading">GitHub Copilot</strong><h1 id="chart-title">Loading benchmark…</h1></div>
+          <div class="chart-identity"><span id="private-badge" class="private-badge" hidden>🔒 Private</span><strong id="platform-heading">All coding agents</strong><h1 id="chart-title">Loading benchmark…</h1></div>
           <div class="chart-actions"><button id="fullscreen-toggle" class="subtle" type="button" aria-label="Enter fullscreen" title="Enter fullscreen">⛶</button></div>
         </div>
         <div class="selectors" role="group" aria-label="Chart settings">
-          <label class="select-field fullscreen-platform">Coding agent<select id="platform-full"><option value="Copilot">GitHub Copilot</option><option>Kiro</option><option>Claude Code</option></select></label>
+          <label class="select-field fullscreen-platform">Coding agent<select id="platform-full"><option>All</option><option value="Copilot">GitHub Copilot</option><option>Kiro</option><option>Claude Code</option></select></label>
           <label class="select-field benchmark-field">Benchmark<select id="benchmark-picker"></select></label>
           <label class="select-field snapshot-field">Version<select id="version-picker"></select></label>
           <button id="mobile-settings" type="button" class="subtle mobile-only" aria-expanded="false" aria-label="Chart settings">Settings</button>
@@ -90,7 +91,7 @@
     </div>
   </div>
 </main>
-<footer><span id="release-version">Build 20261214-r6</span> · Data & historical source files: <a href="https://github.com/ChrisTorng/coding-agent-pareto-public">GitHub</a> · <a href="https://christorng.idv.tw/">About</a></footer>
-<script src="./app.js?v=20261214-r6" defer></script>
+<footer><span id="release-version">Build 20261216-r1</span> · Data & historical source files: <a href="https://github.com/ChrisTorng/coding-agent-pareto-public">GitHub</a> · <a href="https://christorng.idv.tw/">About</a></footer>
+<script src="./app.js?v=20261216-r1" defer></script>
 </body>
 </html>

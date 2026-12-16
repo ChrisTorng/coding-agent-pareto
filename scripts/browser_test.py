@@ -9,8 +9,8 @@ root=Path('site')
 data=json.loads((root/'data.json').read_text())
 private=json.loads(json.dumps(data))
 c=json.loads(json.dumps(data['charts'][0]))
-c.update(id='synthetic_private_test',benchmark='AA Intelligence Index',version='0.0-test',label='Synthetic test benchmark',snapshot='2099-01-01')
-for point in c['points']: point['harness']='AA model evaluation'
+c.update(platforms=['Copilot'],separate_agents=False,id='synthetic_private_test',benchmark='AA Intelligence Index',version='0.0-test',label='Synthetic test benchmark',snapshot='2099-01-01')
+c['points']=[]
 # Synthetic dense series: the real private scores are never copied into public CI.
 for model,offset in [('Synthetic Alpha',0),('Synthetic Beta',4),('Synthetic Gamma',8)]:
     m={'provider':'Synthetic Vendor','model':model,'country':'US','china':False,'platforms':{'Copilot':{'status':'Synthetic','rate':None}}}
@@ -22,9 +22,9 @@ private['charts'].append(c)
 extra=json.loads(json.dumps(private['charts'][0]['points'][0]))
 extra.update(effort='synthetic-private-effort',source='https://example.com/private')
 private['charts'][0]['points'].append(extra)
-foreign=json.loads(json.dumps(private['charts'][0]['points'][0]))
+foreign=json.loads(json.dumps(c['points'][0]))
 foreign.update(harness='Codex',effort='synthetic-foreign-effort')
-private['charts'][0]['points'].append(foreign)
+c['points'].append(foreign)
 data['locked_charts'].append({k:c[k] for k in ('id','benchmark','version','snapshot','platforms')}|{'models':[{'provider':'Synthetic Vendor','model':'Synthetic Model'}]})
 # Check the icon geometry independently of rendering and browser size.
 ns={'s':'http://www.w3.org/2000/svg'}
@@ -73,10 +73,14 @@ with sync_playwright() as pw:
             page.route(host+'**',route)
             page.goto(host)
             page.locator('#chart-area svg').wait_for()
+            assert page.locator('.platform-btn').evaluate_all("es=>es.map(e=>e.dataset.platform)")==['All','Copilot','Kiro','Claude Code']
+            assert page.locator('#benchmark-picker option[value="AA Coding Agent Index"]').count()==1
+            assert page.locator('#benchmark-picker option[value="AA Intelligence Index"]').count()==0
             if logged:
                 page.locator('#public-only').wait_for()
                 assert page.evaluate("() => db.charts[0].points.some(p=>p.effort==='synthetic-private-effort')")
-                assert page.evaluate("() => !db.charts.some(c=>c.points.some(p=>p.harness==='Codex'))")
+                assert page.evaluate("() => !db.charts.some(c=>c.platforms[0]!=='All'&&c.points.some(p=>p.harness==='Codex'))")
+                page.locator('.platform-btn[data-platform=Copilot]').click()
                 page.locator('#benchmark-picker').select_option('AA Intelligence Index')
                 page.locator('#version-picker').select_option('synthetic_private_test')
                 assert page.locator('#private-badge').is_visible()
@@ -110,6 +114,8 @@ with sync_playwright() as pw:
                 page.locator('#public-only').click()
             else:
                 assert not page.locator('#public-only').is_visible()
+                page.locator('.platform-btn[data-platform=Copilot]').click()
+                assert page.locator('#benchmark-picker option[value="AA Coding Agent Index"]').count()==0
                 page.locator('#benchmark-picker').select_option('AA Intelligence Index')
                 page.locator('#version-picker').select_option('synthetic_private_test')
             assert '🔒' in page.locator('#version-picker option:checked').inner_text()
@@ -130,6 +136,7 @@ with sync_playwright() as pw:
                 assert page.locator('#export-action').is_enabled()
                 assert page.locator('#rows tr').count()>0
                 page.locator('#public-only').click()
+            page.locator('.platform-btn[data-platform=All]').click()
             page.locator('#benchmark-picker').select_option(data['charts'][0]['benchmark'])
             assert page.locator('#chart-area svg').is_visible()
             assert page.locator('#reset-range').is_enabled()
@@ -178,3 +185,4 @@ with sync_playwright() as pw:
             page.close()
     browser.close()
 print('Anonymous and synthetic authenticated browser checks passed')
+

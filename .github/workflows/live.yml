@@ -4,14 +4,11 @@ on:
     workflows: ['pages build and deployment']
     types: [completed]
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths: ['.github/workflows/live.yml']
 permissions:
   contents: read
 jobs:
   live:
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event_name == 'push' || github.event.workflow_run.conclusion == 'success' }}
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -56,6 +53,7 @@ jobs:
           # Confirm the updated locked AA catalog without exposing private scores or costs.
           for c in actual.get('locked_charts',[]):
               if c['benchmark']=='AA Coding Agent Index':
+                  assert c['platforms']==['All']
                   assert 'points' not in c and all(set(m)=={'provider','model'} for m in c['models'])
                   print('AA Coding Agent Index manifest:',c['platforms'],c['version'],len(c['models']),'model identities')
           for asset in ('index.html','app.js','style.css'):
@@ -92,6 +90,12 @@ jobs:
                   assert page.evaluate("() => typeof document.querySelector('#chart-area svg').relayoutLabels === 'function'")
                   assert page.evaluate("() => db.charts.every(c=>c.points.every(p=>platformMeasurement(c.benchmark,c.platforms[0],p)))")
                   assert not page.locator('#public-only').is_visible()
+                  assert page.locator('.platform-btn').evaluate_all("es=>es.map(e=>e.dataset.platform)")==['All','Copilot','Kiro','Claude Code']
+                  assert page.locator('#benchmark-picker option[value="AA Coding Agent Index"]').count()==1
+                  assert page.locator('#benchmark-picker option[value="AA Intelligence Index"]').count()==0
+                  assert page.locator('#benchmark-picker option[value="Terminal-Bench 4.1 per trial"]').count()==1
+                  page.locator('.platform-btn[data-platform=Copilot]').click()
+                  assert page.locator('#benchmark-picker option[value="AA Coding Agent Index"]').count()==0
                   assert page.locator('#benchmark-picker option[value="AA Intelligence Index"]').count()==1
                   assert page.locator('label:has(#version-picker)').inner_text().startswith('Version')
                   page.locator('#benchmark-picker').select_option('AA Intelligence Index')

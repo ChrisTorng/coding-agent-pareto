@@ -5,7 +5,7 @@
   <title>Coding Agent Pareto · Interactive Benchmarks</title>
   <meta name="description" content="Compare coding agent models by benchmark, company, effort and cost with interactive axis filters.">
   <link rel="icon" type="image/svg+xml" href="./pareto-sweet-spot-v4.svg">
-  <link rel="stylesheet" href="./style.css?v=20261216-r1">
+  <link rel="stylesheet" href="./style.css?v=20261220-codex">
 </head>
 <body>
 <header class="site-header">
@@ -16,6 +16,7 @@
       <button type="button" class="platform-btn" data-platform="Copilot">GitHub Copilot</button>
       <button type="button" class="platform-btn" data-platform="Kiro">Kiro</button>
       <button type="button" class="platform-btn" data-platform="Claude Code">Claude Code</button>
+      <button type="button" class="platform-btn" data-platform="Codex">Codex</button>
     </nav>
     <nav class="links"><button id="private-login" class="subtle" type="button" title="Sign in for private data" aria-label="Sign in for private data">🔒</button><button id="public-only" class="subtle" type="button" hidden>Public only</button><a target="_blank" rel="noopener" href="https://github.com/ChrisTorng/coding-agent-pareto-public">GitHub</a><a target="_blank" rel="noopener" href="https://christorng.idv.tw/">About</a></nav>
   </div>
@@ -39,7 +40,7 @@
           <div class="chart-actions"><button id="fullscreen-toggle" class="subtle" type="button" aria-label="Enter fullscreen" title="Enter fullscreen">⛶</button></div>
         </div>
         <div class="selectors" role="group" aria-label="Chart settings">
-          <label class="select-field fullscreen-platform">Coding agent<select id="platform-full"><option>All</option><option value="Copilot">GitHub Copilot</option><option>Kiro</option><option>Claude Code</option></select></label>
+          <label class="select-field fullscreen-platform">Coding agent<select id="platform-full"><option>All</option><option value="Copilot">GitHub Copilot</option><option>Kiro</option><option>Claude Code</option><option>Codex</option></select></label>
           <label class="select-field benchmark-field">Benchmark<select id="benchmark-picker"></select></label>
           <label class="select-field snapshot-field">Version<select id="version-picker"></select></label>
           <button id="mobile-settings" type="button" class="subtle mobile-only" aria-expanded="false" aria-label="Chart settings">Settings</button>
@@ -47,6 +48,8 @@
           <label class="choice-field"><input id="label-mode" type="checkbox" checked> Labels</label>
           <fieldset class="pareto-choice" aria-label="Pareto only"><legend>Pareto Only</legend><label><input id="range-mode" type="checkbox" checked> Axis Range</label><label><input id="point-mode" type="checkbox"> Draw Points</label><label><input id="pareto-labels" type="checkbox"> Labels</label></fieldset>
         </div>
+        <div id="codex-run-links" class="agent-run-links" hidden><strong>Codex harness results in All:</strong> <a href="?benchmark=Terminal-Bench+4.1+per+trial&amp;harness=Codex">Terminal-Bench 4.1</a> <a href="?benchmark=AA+Coding+Agent+Index&amp;harness=Codex">AA Coding Agent Index</a></div>
+        <div id="codex-run-filter" class="agent-run-links" hidden><strong>Codex runs only</strong> <button id="clear-codex-runs" type="button" class="text-button">Clear filter</button></div>
         <div class="chart-content">
           <div class="axis-y" aria-label="Score axis bounds"><span class="axis-name">Score (%)</span>
             <label class="y-max-field">Max <input id="y-max-value" type="number" step="1" min="0" max="100"></label>
@@ -67,7 +70,7 @@
       </section>
       <div class="bottom-grid">
         <section class="card table-card"><div class="section-head"><h2>Visible scored variants</h2><span id="table-meta" class="minor"></span></div><div class="table-wrap"><table><thead><tr><th>Company / country</th><th>Model / effort</th><th>Score</th><th id="cost-table-label">Estimated cost / task</th></tr></thead><tbody id="rows"></tbody></table></div></section>
-        <section class="card table-card"><div class="section-head"><h2>Selected model catalog</h2><span id="catalog-meta" class="minor"></span></div><div class="table-wrap"><table><thead><tr><th>Company / country</th><th>Model</th><th>Score</th><th>Rate / credits</th><th>Promo / status</th></tr></thead><tbody id="catalog-rows"></tbody></table></div></section>
+        <section class="card table-card"><div class="section-head"><h2 id="catalog-heading">Selected model catalog</h2><span id="catalog-meta" class="minor"></span></div><div class="table-wrap"><table><thead><tr><th>Company / country</th><th>Model</th><th>Score</th><th>Rate / credits</th><th>Promo / status</th></tr></thead><tbody id="catalog-rows"></tbody></table></div></section>
       </div>
       <section class="card assets"><div class="section-head"><h2>Original Python charts</h2><span class="minor">Unchanged white, English, two-panel Matplotlib assets</span></div><div id="asset-links" class="asset-links"></div></section>
       <section class="card reference-card" id="reference-info" aria-label="Benchmark and pricing documentation">
@@ -91,7 +94,7 @@
     </div>
   </div>
 </main>
-<footer><span id="release-version">Build 20261216-r1</span> · Data & historical source files: <a href="https://github.com/ChrisTorng/coding-agent-pareto-public">GitHub</a> · <a href="https://christorng.idv.tw/">About</a></footer>
-<script src="./app.js?v=20261216-r1" defer></script>
+<footer><span id="release-version">Build 20261220-codex</span> · Data & historical source files: <a href="https://github.com/ChrisTorng/coding-agent-pareto-public">GitHub</a> · <a href="https://christorng.idv.tw/">About</a></footer>
+<script src="./app.js?v=20261220-codex" defer></script>
 </body>
 </html>

@@ -1,0 +1,22 @@
+name: Verify Codex public browser without live access
+on:
+  push:
+    branches: [verify/codex-browser-offline-20261220]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: node --check site/app.js
+      - run: |
+          python -m pip install playwright==1.51.0
+          python -m playwright install --with-deps chromium
+          python scripts/browser_test.py

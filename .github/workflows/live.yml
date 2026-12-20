@@ -93,10 +93,24 @@ jobs:
                   assert page.evaluate("() => typeof document.querySelector('#chart-area svg').relayoutLabels === 'function'")
                   assert page.evaluate("() => db.charts.every(c=>c.points.every(p=>platformMeasurement(c.benchmark,c.platforms[0],p)))")
                   assert not page.locator('#public-only').is_visible()
-                  assert page.locator('.platform-btn').evaluate_all("es=>es.map(e=>e.dataset.platform)")==['All','Copilot','Kiro','Claude Code']
+                  assert page.locator('.platform-btn').evaluate_all("es=>es.map(e=>e.dataset.platform)")==['All','Copilot','Kiro','Claude Code','Codex']
                   assert page.locator('#benchmark-picker option[value="AA Coding Agent Index"]').count()==1
                   assert page.locator('#benchmark-picker option[value="AA Intelligence Index"]').count()==0
                   assert page.locator('#benchmark-picker option[value="Terminal-Bench 4.1 per trial"]').count()==1
+                  page.locator('.platform-btn[data-platform=Codex]').click()
+                  assert page.locator('#benchmark-picker').input_value()=='AA Intelligence Index'
+                  assert page.locator('#benchmark-picker option[value="AA Coding Agent Index"]').count()==0
+                  assert page.locator('#locked-message').is_visible()
+                  assert page.locator('#catalog-rows tr').count()>=7
+                  assert 'credits / 1M tokens' in page.locator('#catalog-rows').inner_text()
+                  page.locator('#codex-run-links a').first.click()
+                  page.locator('#codex-run-filter').wait_for()
+                  assert 'harness=Codex' in page.url
+                  assert page.evaluate("() => visible().length && visible().every(r=>isCodexRun(r.harness))")
+                  assert page.evaluate("() => document.documentElement.scrollWidth <= innerWidth+1")
+                  page.locator('#clear-codex-runs').click()
+                  assert 'harness=' not in page.url
+                  assert page.evaluate("() => viewPoints().some(r=>!isCodexRun(r.harness))")
                   page.locator('.platform-btn[data-platform=Copilot]').click()
                   assert page.locator('#benchmark-picker option[value="AA Coding Agent Index"]').count()==0
                   assert page.locator('#benchmark-picker option[value="AA Intelligence Index"]').count()==1

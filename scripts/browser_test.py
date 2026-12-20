@@ -34,6 +34,19 @@ foreign=json.loads(json.dumps(c['points'][0]))
 foreign.update(harness='Codex',effort='synthetic-foreign-effort')
 c['points'].append(foreign)
 data['locked_charts'].append({k:c[k] for k in ('id','benchmark','version','snapshot','platforms')}|{'models':[{'provider':'Synthetic Vendor','model':'Synthetic Model'}]})
+# Codex model data here is synthetic only, including a documented-but-unscored model.
+cx={**c,'platforms':['Codex'],'id':'synthetic_codex_test','snapshot':'2099-01-02',
+    'label':'Synthetic Codex model benchmark','points':[{**c['points'][0]}]}
+code_rate={'credit_input':6,'credit_cached_input':1,'credit_output':30}
+models=[{'provider':'Synthetic Vendor','model':m,'country':'US','china':False,
+         'platforms':{'Codex':{'status':'Synthetic','rate':code_rate}}}
+        for m in (cx['points'][0]['model'],'Synthetic Unscored')]
+private['catalog'].extend([models[1]])
+existing=next(m for m in private['catalog'] if m['model']==models[0]['model'] and m['provider']==models[0]['provider'])
+existing['platforms'].update(models[0]['platforms'])
+data['catalog'].extend(models)
+private['charts'].append(cx)
+data['locked_charts'].append({k:cx[k] for k in ('id','benchmark','version','snapshot','platforms')}|{'models':[{'provider':models[0]['provider'],'model':models[0]['model']}]})
 # Check the icon geometry independently of rendering and browser size.
 ns={'s':'http://www.w3.org/2000/svg'}
 icon_tree=ET.parse(root/'pareto-sweet-spot-v4.svg')
@@ -81,9 +94,43 @@ with sync_playwright() as pw:
             page.route(host+'**',route)
             page.goto(host)
             page.locator('#chart-area svg').wait_for()
-            assert page.locator('.platform-btn').evaluate_all("es=>es.map(e=>e.dataset.platform)")==['All','Copilot','Kiro','Claude Code']
+            assert page.locator('.platform-btn').evaluate_all("es=>es.map(e=>e.dataset.platform)")==['All','Copilot','Kiro','Claude Code','Codex']
             assert page.locator('#benchmark-picker option[value="AA Coding Agent Index"]').count()==1
             assert page.locator('#benchmark-picker option[value="AA Intelligence Index"]').count()==0
+            if logged:
+                page.locator('#public-only').wait_for()
+            page.locator('.platform-btn[data-platform=Codex]').click()
+            assert page.locator('#benchmark-picker').input_value()=='AA Intelligence Index'
+            assert page.locator('#benchmark-picker option[value="AA Coding Agent Index"]').count()==0
+            assert page.locator('#catalog-heading').inner_text()=='Codex model catalog'
+            assert 'Synthetic Unscored' in page.locator('#catalog-rows').inner_text()
+            assert '6 / 1 / 30 credits / 1M tokens' in page.locator('#catalog-rows').inner_text()
+            assert page.get_by_label('Model Synthetic Unscored').count()==0
+            assert page.locator('#chart-area svg').is_visible()==logged
+            if not logged:
+                assert page.locator('#locked-message').is_visible()
+                assert page.locator('#export-action').is_disabled()
+            page.locator('#codex-run-links a').first.click()
+            page.locator('#codex-run-filter').wait_for()
+            if logged:
+                page.locator('#public-only').wait_for()
+            assert page.locator('#benchmark-picker').input_value()=='Terminal-Bench 4.1 per trial'
+            assert page.evaluate("() => visible().length && visible().every(r=>isCodexRun(r.harness))")
+            assert page.evaluate("() => document.documentElement.scrollWidth <= innerWidth + 1")
+            if width<=780 and page.locator('#mobile-settings').is_visible():
+                page.locator('#mobile-settings').click()
+            page.locator('#export-kind').select_option('view-csv')
+            with page.expect_download() as event:
+                page.locator('#export-action').click()
+            import csv
+            with open(event.value.path(),encoding='utf-8') as exported:
+                rows=list(csv.DictReader(exported))
+            assert rows and all(r['harness'].strip().lower() in ('codex','codex cli','openai codex','openai codex cli') for r in rows)
+            page.locator('#clear-codex-runs').click()
+            assert 'harness=' not in page.url
+            assert page.evaluate("() => viewPoints().some(r=>!isCodexRun(r.harness))")
+            page.goto(host)
+            page.locator('#chart-area svg').wait_for()
             if logged:
                 page.locator('#public-only').wait_for()
                 assert page.locator('#benchmark-picker').input_value()=='AA Coding Agent Index'

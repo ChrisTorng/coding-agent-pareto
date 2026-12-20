@@ -4,6 +4,8 @@ const $=id=>document.getElementById(id);
 const palette={'OpenAI':'#198c75','Anthropic':'#db8655','Google':'#588bc6','Microsoft':'#a576d1','GitHub':'#825bdf','xAI':'#718c9d','Alibaba':'#c49c40','DeepSeek':'#d06565','Moonshot AI':'#c55f96','MiniMax':'#b58645','Z.ai':'#be6565','ByteDance':'#ce8552'};
 const $ns='http://www.w3.org/2000/svg';
 let publicDB=null, privateDB=null, privateView=false;
+const CODING_AGENTS=['All','Copilot','Kiro','Claude Code','Codex'];
+let codexRunsOnly=false;
 let db=null, platform='All', chartId='', chosen=new Set(), expanded=new Set(), labelMode='on', bounds=null, limits=null, costScale='linear', sidebarWidth=275, sidebarHidden=false, sidebarScroll=0;
 let rangeMode='pareto', pointMode='all', paretoLabelsOnly=false, sweetSpotEnabled=false, autoBounds=null, draggingAxis=false, previewFrame=0, lastPreviewAt=0;
 const costDecimals=x=>Math.abs(x)<1e-9?0:Math.abs(x)<0.1?3:2;
@@ -53,14 +55,14 @@ function eligibleScoredKeys(){
 function publiclyScored(m){return Boolean(publicDB?.charts.some(c=>c.platforms?.includes(platform)&&c.points.some(p=>key(p)===key(m))));}
 function privateCatalogEntry(m){if(!privateView)return false;const pub=publicDB.catalog.find(x=>key(x)===key(m));const a=m.platforms?.[platform],b=pub?.platforms?.[platform];return !publiclyScored(m)||!b||JSON.stringify(a?.rate)!==JSON.stringify(b.rate)||a?.status!==b.status;}
 function catalogs(){const keys=eligibleScoredKeys();return db.catalog.filter(m=>m.platforms?.[platform]&&keys.has(key(m)));}
-function crossAgentBenchmark(benchmark,version){return benchmark==='AA Coding Agent Index'||benchmark==='Terminal-Bench 4.1 per trial'||(benchmark==='Terminal-Bench'&&String(version)==='4.1')}
+function crossAgentBenchmark(benchmark,version){return benchmark.startsWith('Harness Hub ')||benchmark==='AA Coding Agent Index'||benchmark==='Terminal-Bench 4.1 per trial'||(benchmark==='Terminal-Bench'&&String(version)==='4.1')}
 function platformMeasurement(benchmark,agent,p){
  if(agent==='All'){const h=String(p.harness||'').trim().toLowerCase();return !!h&&!['unspecified','unknown','benchmark reference'].includes(h)&&!['not specified','model evaluation','release comparison','third-party snapshot'].some(x=>h.includes(x));}
- if(['AA Coding Agent Index','Terminal-Bench 4.1 per trial'].includes(benchmark))return false;
+ if(benchmark.startsWith('Harness Hub ')||['AA Coding Agent Index','Terminal-Bench 4.1 per trial'].includes(benchmark))return false;
  const h=String(p.harness||'').trim().toLowerCase();
  if(benchmark==='AA Intelligence Index')return ['','aa model evaluation','aa model evaluation; not platform-native','official aa model evaluation (not platform-native)'].includes(h);
  if(agent==='Copilot'&&['DeepSWE','Terminal-Bench'].includes(benchmark)&&h==='github benchmarks (third-party snapshot)')return true;
- return ({Copilot:['github copilot','github copilot cli','copilot cli','copilot-cli'],Kiro:['kiro','kiro cli','kiro-cli'],'Claude Code':['claude code','claude-code']}[agent]||[]).includes(h);
+ return ({Copilot:['github copilot','github copilot cli','copilot cli','copilot-cli'],Kiro:['kiro','kiro cli','kiro-cli'],'Claude Code':['claude code','claude-code'],Codex:['codex','codex cli','codex-cli']}[agent]||[]).includes(h);
 }
 function enforceAgentScope(d){
  d.charts=d.charts.flatMap(c=>c.platforms.flatMap(agent=>{
@@ -71,7 +73,7 @@ function enforceAgentScope(d){
  }));
  return d;
 }
-function charts(){const all=privateView?db.charts:[...db.charts,...(publicDB.locked_charts||[]).map(c=>({...c,private:true,locked:true,points:[],label:`${c.benchmark} v${c.version}`}))];return all.filter(c=>c.platforms?.includes(platform));}
+function charts(){const available=db.charts.filter(c=>c.platforms?.includes(platform));const locked=(publicDB.locked_charts||[]).filter(c=>c.platforms?.includes(platform)).map(c=>({...c,private:true,locked:true,points:[],label:`${c.benchmark} v${c.version}`}));return privateView&&available.length?available:[...available,...locked];}
 function chart(){return charts().find(c=>c.id===chartId)||charts()[0];}
 // Historical measurements stay immutable; only documented model-cost discounts
 // with an explicit undiscounted benchmark baseline may change plotted costs.
@@ -103,10 +105,11 @@ function effectivePoint(p,promo,mode,day,c){
  if(!Number.isFinite(factor)||factor<=0||factor>1)return p;
  return {...p,cost:p.base_cost*factor,discount:factor};
 }
+function isCodexRun(harness){return ['codex','codex cli','openai codex','openai codex cli'].includes(String(harness||'').trim().toLowerCase().replaceAll('-',' '));}
 function viewPoints(){
- const c=chart(),day=pricingDay(),stamp=priceView+'|'+platform+'|'+day;
+ const c=chart(),day=pricingDay(),stamp=priceView+'|'+platform+'|'+day+'|'+codexRunsOnly;
  const cached=pricePointCache.get(c);if(cached?.stamp===stamp)return cached.points;
- const points=c.points.map(p=>effectivePoint(p,promotionFor(p.model),priceView,day,c));
+ const points=(codexRunsOnly?c.points.filter(p=>isCodexRun(p.harness)):c.points).map(p=>effectivePoint(p,promotionFor(p.model),priceView,day,c));
  pricePointCache.set(c,{stamp,points});return points;
 }
 function scored(){return viewPoints().filter(p=>chosen.has(key(p)));}
@@ -161,7 +164,8 @@ function writeQuery(){
  const defaultForPlatform=defaultChart();
  const c=chart();
  if(platform!==defaultPlatform)q.set('agent',platform);
- if(c.benchmark!==defaultForPlatform?.benchmark)q.set('benchmark',c.benchmark);
+ if(platform==='All'&&codexRunsOnly)q.set('harness','Codex');
+ if(c.benchmark!==defaultForPlatform?.benchmark||codexRunsOnly)q.set('benchmark',c.benchmark);
  if(c.id!==latestChart(charts().filter(x=>x.benchmark===c.benchmark))?.id)q.set('version',c.version);
  if(c.locked){const qs=q.toString();history.replaceState(null,'',location.pathname+(qs?'?'+qs:'')+location.hash);return;}
  if(costScale!=='linear')q.set('scale',costScale);
@@ -178,6 +182,7 @@ function writeQuery(){
  const qs=q.toString();history.replaceState(null,'',location.pathname+(qs?'?'+qs:'')+location.hash);
 }
 function restoreQuery(q){
+ codexRunsOnly=platform==='All'&&q.get('harness')==='Codex';
  const legacy=q.get('snapshot');const target=charts().find(c=>c.id===(db.chart_aliases?.[legacy]||legacy))||
      (q.has('version')?charts().find(c=>c.benchmark===(q.get('benchmark')||chart()?.benchmark)&&String(c.version)===q.get('version')):null)||
      (q.has('benchmark')?latestChart(charts().filter(c=>c.benchmark===q.get('benchmark'))):null);
@@ -284,14 +289,17 @@ function setCostScale(mode,skipQuery=false){if(!['log','linear'].includes(mode))
 }
 function resolvePlatform(q){
  const b=q.get('benchmark'),legacy=q.get('snapshot'),target=db.chart_aliases?.[legacy]||legacy;
+ if(q.get('harness')==='Codex'||(b&&[...db.charts,...(db.locked_charts||[])].some(c=>c.benchmark===b&&c.platforms.includes('All')&&(!q.has('version')||String(c.version)===q.get('version')))))return 'All';
  if(b==='AA Coding Agent Index'||b==='Terminal-Bench 4.1 per trial'||(b==='Terminal-Bench'&&q.get('version')==='4.1')||(target&&[...db.charts,...(db.locked_charts||[])].some(c=>c.id===target&&c.platforms.includes('All'))))return 'All';
- return ['All','Copilot','Kiro','Claude Code'].includes(q.get('agent'))?q.get('agent'):'All';
+ return CODING_AGENTS.includes(q.get('agent'))?q.get('agent'):'All';
 }
-function choosePlatform(name,skipQuery=false){if(!db||!['All','Copilot','Kiro','Claude Code'].includes(name))return;if(name!==platform)pinnedLegend.clear();platform=name;const excluded=getExclusions();chosen=new Set(catalogs().filter(m=>!excluded.has(key(m))).map(key));expanded=new Set();$('model-search').value='';
+function choosePlatform(name,skipQuery=false){if(!db||!CODING_AGENTS.includes(name))return;if(name!==platform){pinnedLegend.clear();codexRunsOnly=false;}platform=name;
+ if(!charts().length){platform='All';codexRunsOnly=false;}
+ const excluded=getExclusions();chosen=new Set(catalogs().filter(m=>!excluded.has(key(m))).map(key));expanded=new Set();$('model-search').value='';
  document.querySelectorAll('.platform-btn').forEach(b=>{b.classList.toggle('active',b.dataset.platform===platform);b.setAttribute('aria-pressed',b.dataset.platform===platform?'true':'false');});
  $('platform-full').value=platform;$('platform-heading').textContent=platform==='Copilot'?'GitHub Copilot':platform==='All'?'All coding agents':platform;
  chartId=defaultChart().id;renderBenchmarkOptions();rangeReset();renderAll();if(!skipQuery)writeQuery();requestAnimationFrame(()=>{$('filters').scrollTop=sidebarScroll});}
-function renderTree(){const locked=Boolean(chart()?.locked);const treeModels=locked?chart().models.map(m=>({...m,country:publicDB.catalog.find(x=>key(x)===key(m))?.country||'—'})):catalogs();const host=$('providers'),s=$('model-search').value.trim().toLowerCase(),oldScroll=$('filters').scrollTop;
+function renderTree(){const locked=Boolean(chart()?.locked);const treeModels=locked?(codexRunsOnly?[]:chart().models).map(m=>({...m,country:publicDB.catalog.find(x=>key(x)===key(m))?.country||'—'})):catalogs();const host=$('providers'),s=$('model-search').value.trim().toLowerCase(),oldScroll=$('filters').scrollTop;
  let prs=[...new Set(treeModels.map(m=>m.provider))].sort((a,b)=>a.localeCompare(b));
  host.replaceChildren(...prs.filter(pr=>{const models=treeModels.filter(m=>m.provider===pr);return !s||pr.toLowerCase().includes(s)||models.some(m=>m.model.toLowerCase().includes(s))}).map(pr=>{
   const models=treeModels.filter(m=>m.provider===pr).sort(modelCompare);const sel=locked?0:models.filter(m=>chosen.has(key(m))).length;
@@ -595,18 +603,28 @@ function costLabel(c){
 function showTip(p,event){const el=$('tooltip');el.hidden=false;el.innerHTML=`<strong>${chart().private?'🔒 Private · ':''}${esc(p.model)} / ${esc(p.effort)}</strong><small>${esc(p.provider)} · ${esc(p.country||'Unknown')} · ${esc(p.harness||'benchmark reference')}</small><div>Score <b>${fmt(p.score)}%</b> · ${costLabel(chart())} <b>${money(p.cost)}</b></div><small>${p.trial_count?`${p.trial_count} trials · ${money(p.total_cost_usd)} reported total`:`Estimate factor: ×${fmt(p.discount||1)}`}</small>${p.measurement_version?'<small>Source v'+esc(p.measurement_version)+' · '+esc(p.measurement_snapshot)+(p.measurement_patch_verified?'':' · patch unspecified')+'</small>':''}${pointPriceNote(p)?'<small>'+esc(pointPriceNote(p))+'</small>':''}`;moveTip(event)}
 function moveTip(event){const b=$('tooltip');if(b.hidden)return;const x=event.clientX??innerWidth/2,y=event.clientY??innerHeight/2;b.style.left=Math.max(5,Math.min(innerWidth-b.offsetWidth-5,x+12))+'px';b.style.top=Math.max(5,Math.min(innerHeight-b.offsetHeight-5,y+14))+'px'}
 function hideTip(){$('tooltip').hidden=true}
+function renderCodexControls(){
+ const route=$('codex-run-links'), summary=$('codex-run-filter');
+ route.hidden=platform!=='Codex';
+ summary.hidden=platform!=='All'||!codexRunsOnly;
+}
 function renderTables(points){const sorted=[...points].sort((a,b)=>a.cost-b.cost);
  $('rows').replaceChildren(...sorted.map(p=>{const tr=document.createElement('tr');for(const val of [p.provider+' · '+(p.country||'Unknown'),(chart().private?'🔒 ':'')+p.model+' / '+p.effort+(chart().separate_agents?' · '+p.harness:''),fmt(p.score),money(p.cost)]){const td=document.createElement('td');td.textContent=val;tr.append(td)}return tr}));$('table-meta').textContent=points.length+' visible';
- const scoredKeys=new Set(chart().points.map(key));const models=catalogs().filter(m=>chosen.has(key(m))).sort((a,b)=>a.provider.localeCompare(b.provider)||a.model.localeCompare(b.model));
+ renderCatalog();
+}
+function renderCatalog(){
+ const scoredKeys=new Set(chart().points.map(key));
+ const models=(platform==='Codex'?db.catalog.filter(m=>m.platforms?.Codex):catalogs().filter(m=>chosen.has(key(m)))).sort((a,b)=>a.provider.localeCompare(b.provider)||a.model.localeCompare(b.model));
  $('catalog-rows').replaceChildren(...models.map(m=>{const tr=document.createElement('tr'),info=m.platforms[platform]||{},r=info.rate||{};
-  let price=r.credits_multiplier!=null?'×'+r.credits_multiplier+' credits':r.input!=null&&r.output!=null?money(r.input)+' / '+money(r.output):'—';let promo=(r.promo_end?'until '+r.promo_end:'')+(r.tier==='promotional'?' · Promo':'');
+  let price=platform==='Codex'?[r.credit_input,r.credit_cached_input,r.credit_output].map(x=>Number.isFinite(x)?fmt(x):'—').join(' / ')+' credits / 1M tokens':r.credits_multiplier!=null?'×'+r.credits_multiplier+' credits':r.input!=null&&r.output!=null?money(r.input)+' / '+money(r.output):'—';let promo=(r.promo_end?'until '+r.promo_end:'')+(r.tier==='promotional'?' · Promo':'');
   const offer=promotionFor(m.model);if(offer){promo=priceTerms(offer);const rates=offer.rates?.[m.model];if(rates){const active=promoState(offer)==='active';price=rateText(active?rates.promotional:rates.regular)+' (input/cache/output)'}}
-  if(!promo)promo=info.status||'—';for(const val of [m.provider+' · '+m.country,(privateCatalogEntry(m)?'🔒 ':'')+m.model,scoredKeys.has(key(m))?(chart().private?'🔒 Scored':'Scored'):'No score',price,promo]){const td=document.createElement('td');td.textContent=val;tr.append(td)}return tr}));$('catalog-meta').textContent=models.length+' models';
+  if(!promo)promo=info.status||'—';for(const val of [m.provider+' · '+m.country,(platform!=='Codex'&&privateCatalogEntry(m)?'🔒 ':'')+m.model,chart().locked?(chart().models.some(x=>key(x)===key(m))?'🔒 Sign in':'—'):scoredKeys.has(key(m))?(chart().private?'🔒 Scored':'Scored'):'No score',price,promo]){const td=document.createElement('td');td.textContent=val;tr.append(td)}return tr}));$('catalog-meta').textContent=models.length+' models'+(platform==='Codex'?' · uncached / cached / output':'');
+ $('catalog-heading').textContent=platform==='Codex'?'Codex model catalog':'Selected model catalog';
 }
 function renderContent(){if(!db)return;const c=chart();if(c.locked){renderLockedContent(c);return;}const ps=visible();graph(ps);$('point-count').textContent=`${ps.length} / ${scored().length} scored points visible`;$('axis-summary').textContent=`${money(bounds.xmin)}–${money(bounds.xmax)} (${costScale}) · ${pct(bounds.ymin)}–${pct(bounds.ymax)}%`;renderTables(ps);
  $('cost-axis-label').textContent=`${costLabel(c)} (USD)`;
  $('cost-table-label').textContent=costLabel(c);
- const src=c.cost_basis||'Benchmark task cost';$('platform-note').textContent=platform==='All'?src+' · Each point is the measured model, effort and agent.':(c.cost_unit==='USD/trial'||c.cost_unit==='USD/test')?src:c.cost_unit==='USD/full_submission_rounded'?'Terminal-Bench v4.1: official full-run cost rounded to $100; NOT USD/task. Agent may differ from selected platform.':(platform==='Kiro'?'Kiro credits are model multipliers; plotted task costs use benchmark reference estimates.':platform==='Claude Code'?'Claude Code uses Anthropic models; plotted costs are AA benchmark estimates.':'Benchmark USD/task estimates; only explicitly documented Fusion price adjustments affect plotted costs. Other offers are listed below, not assumed to be task costs.')+' · '+src;
+ const src=c.cost_basis||'Benchmark task cost';$('platform-note').textContent=platform==='All'?src+' · Each point is the measured model, effort and agent.':platform==='Codex'?'Model-only evaluation, not a Codex harness run. Chart: benchmark USD/task. Catalog: ChatGPT credits per 1M tokens.':(c.cost_unit==='USD/trial'||c.cost_unit==='USD/test')?src:c.cost_unit==='USD/full_submission_rounded'?'Terminal-Bench v4.1: official full-run cost rounded to $100; NOT USD/task. Agent may differ from selected platform.':(platform==='Kiro'?'Kiro credits are model multipliers; plotted task costs use benchmark reference estimates.':platform==='Claude Code'?'Claude Code uses Anthropic models; plotted costs are AA benchmark estimates.':'Benchmark USD/task estimates; only explicitly documented Fusion price adjustments affect plotted costs. Other offers are listed below, not assumed to be task costs.')+' · '+src;
 }
 function setLockedControls(locked){
  $('chart-card').classList.toggle('locked-chart',locked);
@@ -619,14 +637,14 @@ function renderLockedContent(c){
  hideTip();const host=$('chart-area');host.replaceChildren();
  const box=document.createElement('div');box.className='locked-message';box.id='locked-message';
  const title=document.createElement('strong');title.textContent='🔒 Sign in to view benchmark data';
- const text=document.createElement('span');text.textContent='Model availability is shown below. Scores and costs are private.';
+ const text=document.createElement('span');text.textContent=platform==='Codex'?'Model-only benchmark values are private. The Codex catalog below uses public OpenAI documentation.':'Scores and costs are private.';
  const button=document.createElement('button');button.type='button';button.id='unlock-chart';button.className='subtle';button.textContent=privateDB?'Show private':'Sign in';button.onclick=()=>privateDB?$('public-only').click():$('private-login').click();
  box.append(title,text);if(location.hostname==='coding-agent-pareto.christorng.idv.tw')box.append(button);host.append(box);
  const legend=$('chart-legend');legend.replaceChildren();
  function section(title,items,model){const group=document.createElement('span');group.className='legend-section';const b=document.createElement('b');b.textContent=title;group.append(b);for(const m of items){const e=document.createElement('span');e.className='legend-item locked-legend-item';e.setAttribute('aria-disabled','true');e.title='Sign in to view data';if(model){const sw=document.createElement('i');sw.style.background=baseColor(m);e.append(sw)}else{const sample=document.createElementNS($ns,'svg');sample.setAttribute('viewBox','0 0 28 28');const shape=vendorShape(m.provider);if(shape==='circle')svg('circle',{cx:14,cy:14,r:8,fill:baseColor(m)},sample);else svg('path',{d:markerPath(shape,14,14,9),fill:baseColor(m)},sample);e.append(sample)}e.append(document.createTextNode('🔒 '+(model?m.model:m.provider)));group.append(e)}legend.append(group)}
- section('Vendors',[...new Map(c.models.map(m=>[m.provider,m])).values()].sort(modelCompare),false);section('Models',[...c.models].sort(modelCompare),true);
+ if(!codexRunsOnly){section('Vendors',[...new Map(c.models.map(m=>[m.provider,m])).values()].sort(modelCompare),false);section('Models',[...c.models].sort(modelCompare),true);}
  $('point-count').textContent='🔒 Login required';$('axis-summary').textContent='';$('cost-axis-label').textContent='Cost (USD)';$('cost-table-label').textContent='Cost';
- $('rows').replaceChildren();$('catalog-rows').replaceChildren();$('table-meta').textContent='Sign in to view values';$('catalog-meta').textContent='Sign in to view data';$('platform-note').textContent='';$('chart-meta').textContent=c.snapshot+' · '+c.label+' · Login required';
+ $('rows').replaceChildren();$('catalog-rows').replaceChildren();$('table-meta').textContent='Sign in to view values';$('catalog-meta').textContent='Sign in to view data';if(platform==='Codex')renderCatalog();$('platform-note').textContent=platform==='Codex'?'ChatGPT credits and benchmark USD costs are separate.':'';$('chart-meta').textContent=c.snapshot+' · '+c.label+' · Login required';
 }
 function renderBenchmarkOptions(){
  const benchmarks=[...new Set(charts().map(c=>c.benchmark))];const sel=$('benchmark-picker');sel.replaceChildren();
@@ -656,9 +674,9 @@ function renderSources(){const c=chart(),bs=$('benchmark-sources'),ps=$('pricing
   ps.append(note,sourceLink({label:'Reviewed changes',url:review.url}));
  }
 }
-function renderAll(){if(!db)return;const c=chart();$('catalog-rows').closest('section').hidden=platform==='All';setLockedControls(Boolean(c.locked));renderTree();$('private-badge').hidden=!c.private;$('private-chart-badge').hidden=!c.private;$('chart-title').textContent=c.label;$('chart-title').title=c.label;$('benchmark-picker').value=c.benchmark;$('version-picker').value=c.id;$('chart-meta').textContent=c.snapshot+' · '+c.label+' · '+c.points.length+' scored records in this version'+(c.coverage_note?' · '+c.coverage_note:'')+(c.id.includes('_aa_free_')&&db.aa_free_coverage?.public_methodology?' · Official methodology v'+db.aa_free_coverage.public_methodology.version+' (reviewed '+db.aa_free_coverage.public_methodology.reviewed_on+'); API patch version not verified.':'');
+function renderAll(){if(!db)return;renderCodexControls();const c=chart();$('catalog-rows').closest('section').hidden=platform==='All';setLockedControls(Boolean(c.locked));renderTree();$('private-badge').hidden=!c.private;$('private-chart-badge').hidden=!c.private;$('chart-title').textContent=c.label;$('chart-title').title=c.label;$('benchmark-picker').value=c.benchmark;$('version-picker').value=c.id;$('chart-meta').textContent=c.snapshot+' · '+c.label+' · '+(codexRunsOnly?viewPoints().length:c.points.length)+' scored records in this version'+(c.coverage_note?' · '+c.coverage_note:'')+(c.id.includes('_aa_free_')&&db.aa_free_coverage?.public_methodology?' · Official methodology v'+db.aa_free_coverage.public_methodology.version+' (reviewed '+db.aa_free_coverage.public_methodology.reviewed_on+'); API patch version not verified.':'');
  renderPromotions();
- const original=db.static_charts?.[c.id];for(const opt of $('export-kind').options)if(opt.value.startsWith('original'))opt.disabled=!original?.[opt.value.split('-')[1]];
+ const original=codexRunsOnly?null:db.static_charts?.[c.id];for(const opt of $('export-kind').options)if(opt.value.startsWith('original'))opt.disabled=!original?.[opt.value.split('-')[1]];
  if(!original&&$('export-kind').value.startsWith('original'))$('export-kind').value='view-png';
  $('asset-links').replaceChildren();if(original){for(const ext of ['png','svg']){let a=document.createElement('a');a.href=original[ext];a.textContent='Original two-panel '+ext.toUpperCase();a.target='_blank';a.rel='noopener';$('asset-links').append(a)}}let gha=document.createElement('a');gha.href='https://github.com/ChrisTorng/coding-agent-pareto-public/actions';gha.textContent='GHA artifacts';gha.target='_blank';gha.rel='noopener';$('asset-links').append(gha);
  renderSources();renderContent();}
@@ -676,6 +694,7 @@ async function exportFile(){const k=$('export-kind').value,c=chart();if(c.locked
 function syncFullscreenButton(){const active=Boolean(document.fullscreenElement||$('chart-card').classList.contains('fullscreen-fallback'));const button=$('fullscreen-toggle');button.textContent=active?'×':'⛶';button.title=active?'Exit fullscreen':'Enter fullscreen';button.setAttribute('aria-label',button.title);}
 async function fullscreenToggle(){const card=$('chart-card');if(document.fullscreenElement){await document.exitFullscreen()}else if(card.classList.contains('fullscreen-fallback')){card.classList.remove('fullscreen-fallback')}else{try{if(!card.requestFullscreen)throw Error('Fullscreen unavailable');await card.requestFullscreen()}catch{card.classList.add('fullscreen-fallback')}}syncFullscreenButton();setTimeout(()=>renderContent(),100)}
 function attachEvents(){
+ $('clear-codex-runs').addEventListener('click',()=>{codexRunsOnly=false;pinnedLegend.clear();rangeReset();renderAll();writeQuery()});
  let lastPricingDay=pricingDay();
  const refreshPricingDay=()=>{const day=pricingDay();if(day===lastPricingDay)return;lastPricingDay=day;if(db&&chart()){hideTip();if(!chart().locked)rangeReset();renderAll();writeQuery()}};
  window.addEventListener('focus',refreshPricingDay);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshPricingDay()});setInterval(refreshPricingDay,60000);
@@ -706,7 +725,7 @@ function attachEvents(){
  obs.observe($('chart-area'));
 }
 async function main(){try{
- const res=await fetch('./data.json?v=20261216-r1',{cache:'no-store'});if(!res.ok)throw Error('HTTP '+res.status);
+ const res=await fetch('./data.json?v=20261220-codex',{cache:'no-store'});if(!res.ok)throw Error('HTTP '+res.status);
  publicDB=enforceAgentScope(await res.json());db=publicDB;if(!db.catalog?.length||!db.charts?.length)throw Error('Missing catalog data');
  attachEvents();let q=new URLSearchParams(location.search);try{const pending=sessionStorage.getItem('pareto-login-view');if(pending&&!q.size){q=new URLSearchParams(pending);sessionStorage.removeItem('pareto-login-view')}}catch{}
  setupPrivateAccess();
@@ -722,7 +741,7 @@ async function setupPrivateAccess(){
  login.onclick=()=>{if(privateDB){if(privateView)selectView(false);privateDB=null;location.href='/cdn-cgi/access/logout';return}try{if(chart()?.locked)sessionStorage.setItem('pareto-login-view',location.search)}catch{}location.href='/api/private/login'};
  function selectView(on,initial=false){const q=new URLSearchParams(location.search);const prev=chart()?.id;privateView=on;db=on?privateDB:publicDB;scoredModelCache.clear();choosePlatform(platform,true);if(initial){restoreQuery(q);}else if(charts().some(c=>c.id===prev))setChart(prev,true);writeQuery();toggle.textContent=on?'Public only':'Show private';}
  toggle.onclick=()=>selectView(!privateView);
- try{const r=await fetch('/api/private/data',{credentials:'same-origin',cache:'no-store',redirect:'manual'});if(!r.ok||!r.headers.get('content-type')?.includes('application/json'))return;const d=await r.json();if(!Array.isArray(d.charts)||!Array.isArray(d.catalog))return;enforceAgentScope(d);const publicById=new Map(publicDB.charts.map(c=>[c.id,c]));const privateIds=new Set(d.charts.map(c=>c.id));d.charts=[...d.charts.map(c=>({...c,private:!publicById.has(c.id)||c.points.some(p=>!publicById.get(c.id).points.some(q=>q.source===p.source&&q.model===p.model&&q.effort===p.effort&&q.harness===p.harness&&q.score===p.score&&q.cost===p.cost))})),...publicDB.charts.filter(c=>!privateIds.has(c.id))];d.static_charts={};privateDB=d;login.textContent='🔓';login.title='Sign out';login.setAttribute('aria-label','Sign out');toggle.hidden=false;selectView(true,true);}
+ try{const r=await fetch('/api/private/data',{credentials:'same-origin',cache:'no-store',redirect:'manual'});if(!r.ok||!r.headers.get('content-type')?.includes('application/json'))return;const d=await r.json();if(!Array.isArray(d.charts)||!Array.isArray(d.catalog))return;enforceAgentScope(d);const publicById=new Map(publicDB.charts.map(c=>[c.id,c]));const privateIds=new Set(d.charts.map(c=>c.id));d.charts=[...d.charts.map(c=>({...c,private:!publicById.has(c.id)||c.points.some(p=>!publicById.get(c.id).points.some(q=>q.source===p.source&&q.model===p.model&&q.effort===p.effort&&q.harness===p.harness&&q.score===p.score&&q.cost===p.cost))})),...publicDB.charts.filter(c=>!privateIds.has(c.id))];d.static_charts={};d.locked_charts=publicDB.locked_charts;privateDB=d;login.textContent='🔓';login.title='Sign out';login.setAttribute('aria-label','Sign out');toggle.hidden=false;selectView(true,true);}
  catch(e){/* Public view stays usable when the protected endpoint is unavailable. */}
 }
 window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});

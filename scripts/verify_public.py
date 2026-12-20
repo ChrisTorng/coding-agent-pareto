@@ -14,8 +14,16 @@ for c in d['charts']:
     assert c['platforms']==['All'] and c['separate_agents'],c['id']
     assert len({p['harness'] for p in c['points']})>=3
     assert all(p['harness'] for p in c['points'])
-for a in ('All','Copilot','Kiro','Claude Code'):
+for a in ('All','Copilot','Kiro','Claude Code','Codex'):
     assert any(a in c['platforms'] for c in d['charts']+d['locked_charts'])
+for m in d['catalog']:
+    if not (codex:=m['platforms'].get('Codex')):continue
+    assert codex['source']=='https://learn.chatgpt.com/docs/models'
+    rate=codex.get('rate')
+    if rate:
+        assert rate['source']=='https://help.openai.com/en/articles/12642688-chatgpt-rate-card-for-plus-pro-and-business'
+        assert all(k not in rate for k in ('input','output','cost','score'))
+        assert all(isinstance(rate[k],(int,float)) and rate[k]>=0 for k in ('credit_input','credit_cached_input','credit_output'))
 print('Public allowlist verified')
 
 # Source revision and capture date are not new measurements.
@@ -36,7 +44,7 @@ for c in d['locked_charts']:
     ids.add(c['id'])
     assert all(isinstance(c[k],str) for k in ('id','benchmark','version','snapshot'))
     assert re.fullmatch(r'\d{4}-\d{2}-\d{2}',c['snapshot'])
-    assert c['platforms'] and set(c['platforms'])<={'All','Copilot','Kiro','Claude Code'}
+    assert c['platforms'] and set(c['platforms'])<={'All','Copilot','Kiro','Claude Code','Codex'}
     assert c['models']
     assert all(set(m)=={'provider','model'} and all(isinstance(v,str) and v for v in m.values()) for m in c['models'])
     names=[(m['provider'],m['model']) for m in c['models']]

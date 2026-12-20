@@ -223,6 +223,7 @@ function logFloor(){
 function rangeReset(){
  if(chart().locked){limits={xmin:costScale==='log'?.001:0,xmax:1,ymin:0,ymax:100};bounds={...limits};autoBounds={...bounds};return;}
  const all=viewPoints();const selected=scored();
+ if(!all.length){limits={xmin:costScale==='log'?.001:0,xmax:1,ymin:0,ymax:100};bounds={...limits};autoBounds={...bounds};syncAxisInputs();return;}
  const costs=all.map(p=>p.cost).filter(x=>x>0),scores=all.map(p=>p.score);
  const costHigh=Math.max(1,...costs),scoreLow=Math.min(...scores),scoreHigh=Math.max(...scores);
  limits={xmin:costScale==='log'?logFloor():0,xmax:Number((costHigh*1.07).toPrecision(6)),ymin:0,ymax:100};
@@ -605,6 +606,7 @@ function moveTip(event){const b=$('tooltip');if(b.hidden)return;const x=event.cl
 function hideTip(){$('tooltip').hidden=true}
 function renderCodexControls(){
  const route=$('codex-run-links'), summary=$('codex-run-filter');
+ $('catalog-heading').textContent=platform==='Codex'?'Codex model catalog':'Selected model catalog';
  route.hidden=platform!=='Codex';
  summary.hidden=platform!=='All'||!codexRunsOnly;
 }
@@ -619,7 +621,6 @@ function renderCatalog(){
   let price=platform==='Codex'?[r.credit_input,r.credit_cached_input,r.credit_output].map(x=>Number.isFinite(x)?fmt(x):'—').join(' / ')+' credits / 1M tokens':r.credits_multiplier!=null?'×'+r.credits_multiplier+' credits':r.input!=null&&r.output!=null?money(r.input)+' / '+money(r.output):'—';let promo=(r.promo_end?'until '+r.promo_end:'')+(r.tier==='promotional'?' · Promo':'');
   const offer=promotionFor(m.model);if(offer){promo=priceTerms(offer);const rates=offer.rates?.[m.model];if(rates){const active=promoState(offer)==='active';price=rateText(active?rates.promotional:rates.regular)+' (input/cache/output)'}}
   if(!promo)promo=info.status||'—';for(const val of [m.provider+' · '+m.country,(platform!=='Codex'&&privateCatalogEntry(m)?'🔒 ':'')+m.model,chart().locked?(chart().models.some(x=>key(x)===key(m))?'🔒 Sign in':'—'):scoredKeys.has(key(m))?(chart().private?'🔒 Scored':'Scored'):'No score',price,promo]){const td=document.createElement('td');td.textContent=val;tr.append(td)}return tr}));$('catalog-meta').textContent=models.length+' models'+(platform==='Codex'?' · uncached / cached / output':'');
- $('catalog-heading').textContent=platform==='Codex'?'Codex model catalog':'Selected model catalog';
 }
 function renderContent(){if(!db)return;const c=chart();if(c.locked){renderLockedContent(c);return;}const ps=visible();graph(ps);$('point-count').textContent=`${ps.length} / ${scored().length} scored points visible`;$('axis-summary').textContent=`${money(bounds.xmin)}–${money(bounds.xmax)} (${costScale}) · ${pct(bounds.ymin)}–${pct(bounds.ymax)}%`;renderTables(ps);
  $('cost-axis-label').textContent=`${costLabel(c)} (USD)`;

@@ -54,7 +54,41 @@ function eligibleScoredKeys(){
 }
 function publiclyScored(m){return Boolean(publicDB?.charts.some(c=>c.platforms?.includes(platform)&&c.points.some(p=>key(p)===key(m))));}
 function privateCatalogEntry(m){if(!privateView)return false;const pub=publicDB.catalog.find(x=>key(x)===key(m));const a=m.platforms?.[platform],b=pub?.platforms?.[platform];return !publiclyScored(m)||!b||JSON.stringify(a?.rate)!==JSON.stringify(b.rate)||a?.status!==b.status;}
-function catalogs(){const keys=eligibleScoredKeys();return db.catalog.filter(m=>m.platforms?.[platform]&&keys.has(key(m)));}
+// Derived views keep the original cross-agent dataset intact. A reference is
+// a measured result from another harness, never an estimated native score.
+const indexViewCache=new WeakMap();
+const indexViewId=(agent,c)=>'agent_index_'+agent.toLowerCase().replace(/[^a-z0-9]+/g,'_')+'_'+String(c.version).replace(/[^a-z0-9]+/gi,'_');
+const nativeIndexHarness=(agent,p)=>({
+ Copilot:['github copilot','github copilot cli','copilot cli','copilot-cli'],
+ Kiro:['kiro','kiro cli','kiro-cli'],
+ 'Claude Code':['claude code','claude-code'],
+ Codex:['codex','codex cli','codex-cli','openai codex','openai codex cli']
+}[agent]||[]).includes(String(p.harness||'').trim().toLowerCase());
+const variantKey=p=>key(p)+'\0'+String(p.effort||'default').toLowerCase();
+function eligibleReferenceModel(m,agent){
+ const info=m.platforms?.[agent];
+ return !!info&&!/historical|retired|end of life|\beol\b|deprecated|unverified/i.test(info.status||'');
+}
+function indexViews(dataset,agent,locked=false){
+ if(agent==='All')return [];
+ let cache=indexViewCache.get(dataset);if(!cache){cache=new Map();indexViewCache.set(dataset,cache)}
+ const tag=agent+'|'+locked;if(cache.has(tag))return cache.get(tag);
+ const allowed=new Set(dataset.catalog.filter(m=>eligibleReferenceModel(m,agent)).map(key));
+ const views=(locked?dataset.locked_charts||[]:dataset.charts).filter(c=>c.benchmark==='AA Coding Agent Index'&&c.platforms.includes('All')).flatMap(c=>{
+  if(locked)return [{...c,id:indexViewId(agent,c),reference_source_id:c.id,platforms:[agent],agent_index:true,models:(c.models||[]).filter(m=>allowed.has(key(m))),private:true,locked:true,points:[],label:c.benchmark+' v'+c.version}];
+  const measured=c.points.filter(p=>Number.isFinite(p.score)&&Number.isFinite(p.cost)&&(!p.measurement_version||String(p.measurement_version)===String(c.version)));
+  const native=measured.filter(p=>nativeIndexHarness(agent,p));
+  const nativeVariants=new Set(native.map(variantKey));
+  const refs=measured.filter(p=>!nativeIndexHarness(agent,p)&&allowed.has(key(p))&&!nativeVariants.has(variantKey(p))).map(p=>({...p,reference:true,reference_for:agent}));
+  if(!native.length&&!refs.length)return [];
+  return [{...c,id:indexViewId(agent,c),reference_source_id:c.id,platforms:[agent],agent_index:true,separate_agents:true,points:[...native.map(p=>({...p,reference:false})),...refs],coverage_note:'Solid: measured in '+agent+'. Hollow: same-version result in another agent for an available model, not measured in '+agent+'. Reference values and original costs are excluded from Pareto and Sweet Spot.'}];
+ });
+ cache.set(tag,views);return views;
+}
+function indexNativeKeys(){return new Set(charts().filter(c=>c.agent_index).flatMap(c=>c.points.filter(p=>!p.reference).map(key)))}
+function referenceLabel(p){return p.reference?'Reference ('+p.harness+'; not '+p.reference_for+')':'Measured in '+p.harness}
+function seriesLabel(p,c){return p.model+(c.separate_agents&&p.harness?' / '+p.harness:'')+(p.reference?' ○':'')}
+function catalogs(){const keys=eligibleScoredKeys(),native=indexNativeKeys();return db.catalog.filter(m=>(m.platforms?.[platform]||native.has(key(m)))&&keys.has(key(m)));}
 function crossAgentBenchmark(benchmark,version){return benchmark.startsWith('Harness Hub ')||benchmark==='AA Coding Agent Index'||benchmark==='Terminal-Bench 4.1 per trial'||(benchmark==='Terminal-Bench'&&String(version)==='4.1')}
 function platformMeasurement(benchmark,agent,p){
  if(agent==='All'){const h=String(p.harness||'').trim().toLowerCase();return !!h&&!['unspecified','unknown','benchmark reference'].includes(h)&&!['not specified','model evaluation','release comparison','third-party snapshot'].some(x=>h.includes(x));}
@@ -73,7 +107,7 @@ function enforceAgentScope(d){
  }));
  return d;
 }
-function charts(){const available=db.charts.filter(c=>c.platforms?.includes(platform));const locked=(publicDB.locked_charts||[]).filter(c=>c.platforms?.includes(platform)).map(c=>({...c,private:true,locked:true,points:[],label:`${c.benchmark} v${c.version}`}));return privateView&&available.length?available:[...available,...locked];}
+function charts(){const available=[...db.charts.filter(c=>c.platforms?.includes(platform)),...indexViews(db,platform)];const locked=[...(publicDB.locked_charts||[]).filter(c=>c.platforms?.includes(platform)).map(c=>({...c,private:true,locked:true,points:[],label:`${c.benchmark} v${c.version}`})),...indexViews(publicDB,platform,true)].filter(c=>!available.some(a=>a.id===c.id));return privateView&&available.length?available:[...available,...locked];}
 function chart(){return charts().find(c=>c.id===chartId)||charts()[0];}
 // Historical measurements stay immutable; only documented model-cost discounts
 // with an explicit undiscounted benchmark baseline may change plotted costs.
@@ -92,7 +126,7 @@ function promoState(p,day=pricingDay()){
 // list API rates (GitHub's 2026-12-04 comparison); historic pre-adjusted rows
 // explicitly carry their original estimate. Other billing schemes are not inferred.
 function canAdjustPoint(p,promo,c){
- if(!promo||p.model!=='Copilot Fusion'||!Number.isFinite(p.base_cost)||p.base_cost<0)return false;
+ if(p.reference||!promo||p.model!=='Copilot Fusion'||!Number.isFinite(p.base_cost)||p.base_cost<0)return false;
  if(p.discount<1&&platform!=='All')return true;
  if(!['github copilot','github copilot cli','copilot cli','copilot-cli'].includes(String(p.harness||'').trim().toLowerCase()))return false;
  const source=String(p.source||'');
@@ -183,7 +217,7 @@ function writeQuery(){
 }
 function restoreQuery(q){
  codexRunsOnly=platform==='All'&&q.get('harness')==='Codex';
- const legacy=q.get('snapshot');const target=charts().find(c=>c.id===(db.chart_aliases?.[legacy]||legacy))||
+ const legacy=q.get('snapshot');const target=charts().find(c=>c.id===(db.chart_aliases?.[legacy]||legacy)||c.reference_source_id===(db.chart_aliases?.[legacy]||legacy)&&!!legacy)||
      (q.has('version')?charts().find(c=>c.benchmark===(q.get('benchmark')||chart()?.benchmark)&&String(c.version)===q.get('version')):null)||
      (q.has('benchmark')?latestChart(charts().filter(c=>c.benchmark===q.get('benchmark'))):null);
  if(target){chartId=target.id;renderVersionOptions();}
@@ -228,7 +262,8 @@ function rangeReset(){
  const costHigh=Math.max(1,...costs),scoreLow=Math.min(...scores),scoreHigh=Math.max(...scores);
  limits={xmin:costScale==='log'?logFloor():0,xmax:Number((costHigh*1.07).toPrecision(6)),ymin:0,ymax:100};
  const pareto=frontier(selected.length?selected:all);
- const focus=rangeMode==='pareto'?pareto:(selected.length?selected:all);
+ const base=selected.length?selected:all;
+ const focus=rangeMode==='pareto'&&pareto.length?[...pareto,...base.filter(p=>p.reference)]:base;
  const fcost=focus.map(p=>p.cost),fscores=focus.map(p=>p.score);
  const lo=Math.min(...fcost),hi=Math.max(...fcost),ys=Math.min(...fscores),yh=Math.max(...fscores);
  const costSpan=Math.max(hi-lo,hi*.02,.01);const ySpan=Math.max(yh-ys,2);
@@ -290,6 +325,7 @@ function setCostScale(mode,skipQuery=false){if(!['log','linear'].includes(mode))
 }
 function resolvePlatform(q){
  const b=q.get('benchmark'),legacy=q.get('snapshot'),target=db.chart_aliases?.[legacy]||legacy;
+ if(q.get('harness')!=='Codex'&&b==='AA Coding Agent Index'&&CODING_AGENTS.includes(q.get('agent')))return q.get('agent');
  if(q.get('harness')==='Codex'||(b&&[...db.charts,...(db.locked_charts||[])].some(c=>c.benchmark===b&&c.platforms.includes('All')&&(!q.has('version')||String(c.version)===q.get('version')))))return 'All';
  if(b==='AA Coding Agent Index'||b==='Terminal-Bench 4.1 per trial'||(b==='Terminal-Bench'&&q.get('version')==='4.1')||(target&&[...db.charts,...(db.locked_charts||[])].some(c=>c.id===target&&c.platforms.includes('All'))))return 'All';
  return CODING_AGENTS.includes(q.get('agent'))?q.get('agent'):'All';
@@ -321,7 +357,7 @@ function renderTree(){const locked=Boolean(chart()?.locked);const treeModels=loc
 }
 function svg(tag,attrs={},parent){const e=document.createElementNS($ns,tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,String(v));if(parent)parent.append(e);return e}
 function txt(parent,x,y,s,attrs={}){const t=svg('text',{x,y,...attrs},parent);t.textContent=s;return t}
-function frontier(points){let high=-Infinity;return [...points].sort((a,b)=>a.cost-b.cost||b.score-a.score).filter(p=>{if(p.score>high+1e-8){high=p.score;return true}return false})}
+function frontier(points){let high=-Infinity;return points.filter(p=>!p.reference).sort((a,b)=>a.cost-b.cost||b.score-a.score).filter(p=>{if(p.score>high+1e-8){high=p.score;return true}return false})}
 
 // Supported efficient points only: remove below-chord points on the upper concave hull.
 // A point is a Sweet Spot if it maximizes score - lambda * cost for any
@@ -479,7 +515,7 @@ function placeChartLabels(items, plot, mobile, points, focused=false) {
 }
 function graph(points){
  const host=$('chart-area');hideTip();host.replaceChildren();
- if(!points.length){host.innerHTML='<p class="empty">No measured points in this range. Widen the axes or choose another benchmark.</p>';$('chart-legend').replaceChildren();return}
+ if(!points.length){host.innerHTML='<p class="empty">No measured points in this range. References are excluded when Pareto Points Only is enabled. Widen the axes or choose another benchmark.</p>';$('chart-legend').replaceChildren();return}
  const fs=Boolean(document.fullscreenElement||$('chart-card').classList.contains('fullscreen-fallback'));
  const mobile=mobileLayout.matches;
  const w=mobile?Math.max(240,Math.round(host.clientWidth)||320):Math.max(300,Math.round(host.clientWidth)||1200),height=mobile?Math.max(260,Math.min(430,Math.round(w*.85))):fs?Math.max(160,Math.round(host.clientHeight)||600):Math.max(430,Math.min(720,Math.round(w*.52)));
@@ -524,15 +560,16 @@ function graph(points){
   const ordered=orderedEfforts(series);const p0=series[0];
   const family=svg('g',{'data-series':id,class:'model-series'},layers);
   const col=baseColor(p0);family.style.color=col;
-  if(ordered.length>1)svg('path',{d:ordered.map((p,i)=>(i?'L':'M')+xp(p.cost).toFixed(2)+','+yp(p.score).toFixed(2)).join(' '),class:'effort-connector',stroke:col},family);
+  if(ordered.length>1)svg('path',{d:ordered.map((p,i)=>(i?'L':'M')+xp(p.cost).toFixed(2)+','+yp(p.score).toFixed(2)).join(' '),class:'effort-connector',stroke:col,...(p0.reference?{'stroke-dasharray':'3 4'}:{})},family);
   for(const p of series){const x=xp(p.cost),y=yp(p.score),col=pointColor(p,lo,hi),shape=vendorShape(p.provider);
-    const radius=mobile?5:4.8,isFront=front.has(p),isSweet=sweet.has(p),memberClass=(isFront?' frontier-member':'')+(isSweet?' sweet-member':''),pointClass='svg-point'+memberClass;
+    const radius=mobile?5:4.8,isFront=front.has(p),isSweet=sweet.has(p),memberClass=(isFront?' frontier-member':'')+(isSweet?' sweet-member':''),pointClass='svg-point'+memberClass+(p.reference?' reference-point':'');
     const d=shape==='circle'?null:markerPath(shape,x,y,radius);
     const hit=svg('circle',{cx:x,cy:y,r:mobile?10:8,fill:'transparent',class:'point-hit'+memberClass,'aria-hidden':'true'},family);
-    const dot=d?svg('path',{d,fill:col,stroke:'var(--plot)','stroke-width':.8,class:pointClass,tabindex:0,role:'button','aria-label':`${p.model} ${p.effort}: score ${p.score}, cost ${p.cost}`},family):svg('circle',{cx:x,cy:y,r:radius,fill:col,stroke:'var(--plot)','stroke-width':.8,class:pointClass,tabindex:0,role:'button','aria-label':`${p.model} ${p.effort}: score ${p.score}, cost ${p.cost}`},family);
+    const attrs={fill:p.reference?'none':col,stroke:p.reference?col:'var(--plot)',...(p.reference?{style:'stroke:'+col+';fill:none'}:{}),'stroke-width':p.reference?2:.8,class:pointClass,tabindex:0,role:'button','aria-label':`${p.model} ${p.effort}: score ${p.score}, cost ${p.cost}${p.reference?', '+referenceLabel(p):''}`};
+    const dot=d?svg('path',{d,...attrs},family):svg('circle',{cx:x,cy:y,r:radius,...attrs},family);
     for(const target of [dot,hit]){bindHighlight(target,e=>{showSeries(s,id);showTip(p,e)},()=>{clearSeries(s);hideTip()});target.addEventListener('mousemove',moveTip)}
     if(labelMode==='none'||paretoLabelsOnly&&!front.has(p))continue;
-    const label=p.model+(p.effort&&p.effort!=='default'?' / '+p.effort:'')+(chart().separate_agents?' · '+p.harness:'');
+    const label=p.model+(p.effort&&p.effort!=='default'?' / '+p.effort:'')+(chart().separate_agents?' · '+p.harness:'')+(p.reference?' ○':'');
     const node=txt(family,0,0,label,{class:'svg-label'+memberClass,fill:col,visibility:'hidden'});
     labelItems.push({x,y,label,node,family,col,isFront,isSweet,id});
   }
@@ -578,7 +615,7 @@ function graph(points){
  };
  const legend=$('chart-legend');legend.replaceChildren();s.legendEntries=new Map();const providers=[...new Set(points.map(p=>p.provider))].sort(vendorCompare);
  const makeLegend=(label,title)=>{const group=document.createElement('span');group.className='legend-section';const h=document.createElement('b');h.textContent=title;group.append(h);legend.append(group);return group};
- const vendorLegend=makeLegend('vendor','Vendors');for(const pr of providers){const e=document.createElement('span');e.className='legend-item';const sample=document.createElementNS($ns,'svg');sample.setAttribute('viewBox','0 0 28 28');const shape=vendorShape(pr);const p=points.find(x=>x.provider===pr);if(shape==='circle')svg('circle',{cx:14,cy:14,r:8,fill:baseColor(p)},sample);else svg('path',{d:markerPath(shape,14,14,9),fill:baseColor(p)},sample);e.append(sample,document.createTextNode(pr));e.tabIndex=0;e.setAttribute('role','button');e.setAttribute('aria-label','Highlight '+pr);bindLegend(s,e,'vendor:'+pr,{kind:'series',ids:[...groups].filter(([,ps])=>ps[0].provider===pr).map(([id])=>id)});vendorLegend.append(e)}
+ const vendorLegend=makeLegend('vendor','Vendors');if(chart().agent_index){const ref=document.createElement('span');ref.className='legend-item';ref.textContent='○ Reference (other agent; excluded from Pareto)';vendorLegend.append(ref)}for(const pr of providers){const e=document.createElement('span');e.className='legend-item';const sample=document.createElementNS($ns,'svg');sample.setAttribute('viewBox','0 0 28 28');const shape=vendorShape(pr);const p=points.find(x=>x.provider===pr);if(shape==='circle')svg('circle',{cx:14,cy:14,r:8,fill:baseColor(p)},sample);else svg('path',{d:markerPath(shape,14,14,9),fill:baseColor(p)},sample);e.append(sample,document.createTextNode(pr));e.tabIndex=0;e.setAttribute('role','button');e.setAttribute('aria-label','Highlight '+pr);bindLegend(s,e,'vendor:'+pr,{kind:'series',ids:[...groups].filter(([,ps])=>ps[0].provider===pr).map(([id])=>id)});vendorLegend.append(e)}
  if(best.length>1){const item=document.createElement('span');item.className='legend-item pareto-legend';item.tabIndex=0;item.setAttribute('role','button');item.setAttribute('aria-label','Highlight Pareto frontier');item.textContent='Pareto';bindLegend(s,item,'pareto',{kind:'pareto'});vendorLegend.append(item)}
  if(sweetVisible.length){
   const item=document.createElement('span');item.className='legend-item sweet-legend'+(sweetSpotEnabled?' sweet-selected':'');item.tabIndex=0;item.setAttribute('role','button');item.setAttribute('aria-label','Highlight Sweet Spot');item.setAttribute('aria-pressed',String(sweetSpotEnabled));item.title='Hover to highlight; click to pin or unpin';item.textContent='Sweet Spot';
@@ -586,7 +623,7 @@ function graph(points){
   vendorLegend.append(item)
  }
  if(chart().separate_agents){const agentLegend=makeLegend('agents','Agents');for(const h of [...new Set(points.map(p=>p.harness))].sort()){const e=document.createElement('span');e.className='legend-item';e.textContent=h;e.tabIndex=0;e.setAttribute('role','button');e.setAttribute('aria-label','Highlight agent '+h);bindLegend(s,e,'agent:'+h,{kind:'series',ids:[...groups].filter(([,ps])=>ps[0].harness===h).map(([id])=>id)});agentLegend.append(e)}}
- const modelLegend=makeLegend('models','Models');for(const [id,series] of [...groups].sort((a,b)=>modelCompare(a[1][0],b[1][0])||a[0].localeCompare(b[0]))){const p=series[0],e=document.createElement('span');e.className='legend-item';const sw=document.createElement('i');sw.style.background=baseColor(p);e.append(sw,document.createTextNode(p.model+(chart().separate_agents&&p.harness?' / '+p.harness:'')+(p.discount<1?' −'+fmt((1-p.discount)*100)+'%':'')));e.title=pointPriceNote(p);e.tabIndex=0;e.setAttribute('role','button');e.setAttribute('aria-label','Highlight '+p.model+(chart().separate_agents?' / '+(p.harness||''):''));bindLegend(s,e,'model:'+id,{kind:'series',ids:[id]});modelLegend.append(e)}
+ const modelLegend=makeLegend('models','Models');for(const [id,series] of [...groups].sort((a,b)=>modelCompare(a[1][0],b[1][0])||a[0].localeCompare(b[0]))){const p=series[0],e=document.createElement('span');e.className='legend-item';const sw=document.createElement('i');sw.style.background=p.reference?'transparent':baseColor(p);if(p.reference)sw.style.border='2px solid '+baseColor(p);e.append(sw,document.createTextNode(seriesLabel(p,chart())+(p.discount<1?' −'+fmt((1-p.discount)*100)+'%':'')));e.title=pointPriceNote(p);e.tabIndex=0;e.setAttribute('role','button');e.setAttribute('aria-label','Highlight '+p.model+(chart().separate_agents?' / '+(p.harness||''):''));bindLegend(s,e,'model:'+id,{kind:'series',ids:[id]});modelLegend.append(e)}
  s.relayoutLabels();clearSeries(s);
  if(chart().points.some(p=>canAdjustPoint(p,promotionFor(p.model),chart()))){
   const label=document.createElement('label');label.className='legend-item';label.title='Recalculate costs and frontier for the documented Fusion discount; snapshot preserves original estimates.';label.append(document.createTextNode('Price '));
@@ -601,7 +638,7 @@ function costLabel(c){
  if(c.cost_unit==='USD/full_submission_rounded')return 'Official total run cost (rounded)';
  return 'Estimated cost / task';
 }
-function showTip(p,event){const el=$('tooltip');el.hidden=false;el.innerHTML=`<strong>${chart().private?'🔒 Private · ':''}${esc(p.model)} / ${esc(p.effort)}</strong><small>${esc(p.provider)} · ${esc(p.country||'Unknown')} · ${esc(p.harness||'benchmark reference')}</small><div>Score <b>${fmt(p.score)}%</b> · ${costLabel(chart())} <b>${money(p.cost)}</b></div><small>${p.trial_count?`${p.trial_count} trials · ${money(p.total_cost_usd)} reported total`:`Estimate factor: ×${fmt(p.discount||1)}`}</small>${p.measurement_version?'<small>Source v'+esc(p.measurement_version)+' · '+esc(p.measurement_snapshot)+(p.measurement_patch_verified?'':' · patch unspecified')+'</small>':''}${pointPriceNote(p)?'<small>'+esc(pointPriceNote(p))+'</small>':''}`;moveTip(event)}
+function showTip(p,event){const el=$('tooltip');el.hidden=false;el.innerHTML=`<strong>${chart().private?'🔒 Private · ':''}${esc(p.model)} / ${esc(p.effort)}</strong><small>${esc(p.provider)} · ${esc(p.country||'Unknown')} · ${esc(p.harness||'benchmark reference')}</small>${p.reference?'<small>○ '+esc(referenceLabel(p))+' · original benchmark cost</small>':''}<div>Score <b>${fmt(p.score)}%</b> · ${costLabel(chart())} <b>${money(p.cost)}</b></div><small>${p.trial_count?`${p.trial_count} trials · ${money(p.total_cost_usd)} reported total`:`Estimate factor: ×${fmt(p.discount||1)}`}</small>${p.measurement_version?'<small>Source v'+esc(p.measurement_version)+' · '+esc(p.measurement_snapshot)+(p.measurement_patch_verified?'':' · patch unspecified')+'</small>':''}${pointPriceNote(p)?'<small>'+esc(pointPriceNote(p))+'</small>':''}`;moveTip(event)}
 function moveTip(event){const b=$('tooltip');if(b.hidden)return;const x=event.clientX??innerWidth/2,y=event.clientY??innerHeight/2;b.style.left=Math.max(5,Math.min(innerWidth-b.offsetWidth-5,x+12))+'px';b.style.top=Math.max(5,Math.min(innerHeight-b.offsetHeight-5,y+14))+'px'}
 function hideTip(){$('tooltip').hidden=true}
 function renderCodexControls(){
@@ -611,21 +648,21 @@ function renderCodexControls(){
  summary.hidden=platform!=='All'||!codexRunsOnly;
 }
 function renderTables(points){const sorted=[...points].sort((a,b)=>a.cost-b.cost);
- $('rows').replaceChildren(...sorted.map(p=>{const tr=document.createElement('tr');for(const val of [p.provider+' · '+(p.country||'Unknown'),(chart().private?'🔒 ':'')+p.model+' / '+p.effort+(chart().separate_agents?' · '+p.harness:''),fmt(p.score),money(p.cost)]){const td=document.createElement('td');td.textContent=val;tr.append(td)}return tr}));$('table-meta').textContent=points.length+' visible';
+ $('rows').replaceChildren(...sorted.map(p=>{const tr=document.createElement('tr');for(const val of [p.provider+' · '+(p.country||'Unknown'),(chart().private?'🔒 ':'')+p.model+' / '+p.effort+(chart().separate_agents?' · '+p.harness:'')+(p.reference?' · Reference':''),fmt(p.score),money(p.cost)]){const td=document.createElement('td');td.textContent=val;tr.append(td)}return tr}));$('table-meta').textContent=points.length+' visible';
  renderCatalog();
 }
 function renderCatalog(){
- const scoredKeys=new Set(chart().points.map(key));
- const models=(platform==='Codex'?db.catalog.filter(m=>m.platforms?.Codex):catalogs().filter(m=>chosen.has(key(m)))).sort((a,b)=>a.provider.localeCompare(b.provider)||a.model.localeCompare(b.model));
+ const scoredKeys=new Set(chart().points.filter(p=>!p.reference).map(key)),refKeys=new Set(chart().points.filter(p=>p.reference).map(key));
+ const models=(platform==='Codex'?db.catalog.filter(m=>m.platforms?.Codex):platform==='Kiro'&&!chart().locked?db.catalog.filter(m=>eligibleReferenceModel(m,platform)||chosen.has(key(m))&&indexNativeKeys().has(key(m))):catalogs().filter(m=>chosen.has(key(m)))).sort((a,b)=>a.provider.localeCompare(b.provider)||a.model.localeCompare(b.model));
  $('catalog-rows').replaceChildren(...models.map(m=>{const tr=document.createElement('tr'),info=m.platforms[platform]||{},r=info.rate||{};
   let price=platform==='Codex'?[r.credit_input,r.credit_cached_input,r.credit_output].map(x=>Number.isFinite(x)?fmt(x):'—').join(' / ')+' credits / 1M tokens':r.credits_multiplier!=null?'×'+r.credits_multiplier+' credits':r.input!=null&&r.output!=null?money(r.input)+' / '+money(r.output):'—';let promo=(r.promo_end?'until '+r.promo_end:'')+(r.tier==='promotional'?' · Promo':'');
   const offer=promotionFor(m.model);if(offer){promo=priceTerms(offer);const rates=offer.rates?.[m.model];if(rates){const active=promoState(offer)==='active';price=rateText(active?rates.promotional:rates.regular)+' (input/cache/output)'}}
-  if(!promo)promo=info.status||'—';for(const val of [m.provider+' · '+m.country,(platform!=='Codex'&&privateCatalogEntry(m)?'🔒 ':'')+m.model,chart().locked?(chart().models.some(x=>key(x)===key(m))?'🔒 Sign in':'—'):scoredKeys.has(key(m))?(chart().private?'🔒 Scored':'Scored'):'No score',price,promo]){const td=document.createElement('td');td.textContent=val;tr.append(td)}return tr}));$('catalog-meta').textContent=models.length+' models'+(platform==='Codex'?' · uncached / cached / output':'');
+  if(!promo)promo=info.status||(indexNativeKeys().has(key(m))?'Historical native measurement; current availability unverified':'—');for(const val of [m.provider+' · '+m.country,(platform!=='Codex'&&privateCatalogEntry(m)?'🔒 ':'')+m.model,chart().locked?(chart().models.some(x=>key(x)===key(m))?'🔒 Sign in':'—'):scoredKeys.has(key(m))?(chart().private?'🔒 Scored':'Scored'):refKeys.has(key(m))?'○ Reference only':'No score',price,promo]){const td=document.createElement('td');td.textContent=val;tr.append(td)}return tr}));$('catalog-meta').textContent=models.length+' models'+(platform==='Codex'?' · uncached / cached / output':'');
 }
 function renderContent(){if(!db)return;const c=chart();if(c.locked){renderLockedContent(c);return;}const ps=visible();graph(ps);$('point-count').textContent=`${ps.length} / ${scored().length} scored points visible`;$('axis-summary').textContent=`${money(bounds.xmin)}–${money(bounds.xmax)} (${costScale}) · ${pct(bounds.ymin)}–${pct(bounds.ymax)}%`;renderTables(ps);
  $('cost-axis-label').textContent=`${costLabel(c)} (USD)`;
  $('cost-table-label').textContent=costLabel(c);
- const src=c.cost_basis||'Benchmark task cost';$('platform-note').textContent=platform==='All'?src+' · Each point is the measured model, effort and agent.':platform==='Codex'?'Model-only evaluation, not a Codex harness run. Chart: benchmark USD/task. Catalog: ChatGPT credits per 1M tokens.':(c.cost_unit==='USD/trial'||c.cost_unit==='USD/test')?src:c.cost_unit==='USD/full_submission_rounded'?'Terminal-Bench v4.1: official full-run cost rounded to $100; NOT USD/task. Agent may differ from selected platform.':(platform==='Kiro'?'Kiro credits are model multipliers; plotted task costs use benchmark reference estimates.':platform==='Claude Code'?'Claude Code uses Anthropic models; plotted costs are AA benchmark estimates.':'Benchmark USD/task estimates; only explicitly documented Fusion price adjustments affect plotted costs. Other offers are listed below, not assumed to be task costs.')+' · '+src;
+ const src=c.cost_basis||'Benchmark task cost';$('platform-note').textContent=c.agent_index?`${ps.filter(p=>!p.reference).length} native / ${ps.filter(p=>p.reference).length} reference points visible. Hollow points use original same-version scores and costs; not ${platform} billing or measurements. ${!scored().some(p=>!p.reference)?'No native result in this version; no Pareto or Sweet Spot. ':''}`+src:platform==='All'?src+' · Each point is the measured model, effort and agent.':platform==='Codex'?'Model-only evaluation, not a Codex harness run. Chart: benchmark USD/task. Catalog: ChatGPT credits per 1M tokens.':(c.cost_unit==='USD/trial'||c.cost_unit==='USD/test')?src:c.cost_unit==='USD/full_submission_rounded'?'Terminal-Bench v4.1: official full-run cost rounded to $100; NOT USD/task. Agent may differ from selected platform.':(platform==='Kiro'?'Kiro credits are model multipliers; plotted task costs use benchmark reference estimates.':platform==='Claude Code'?'Claude Code uses Anthropic models; plotted costs are AA benchmark estimates.':'Benchmark USD/task estimates; only explicitly documented Fusion price adjustments affect plotted costs. Other offers are listed below, not assumed to be task costs.')+' · '+src;
 }
 function setLockedControls(locked){
  $('chart-card').classList.toggle('locked-chart',locked);
@@ -685,11 +722,11 @@ function setChart(id,skipQuery=false){id=db.chart_aliases?.[id]||id;if(!charts()
 function save(blob,name){const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),5000)}
 function svgText(){let root=$('chart-area').querySelector('svg');if(!root)return null;let copy=root.cloneNode(true),style=document.createElementNS($ns,'style');const css=getComputedStyle(document.documentElement);
  const plot=css.getPropertyValue('--plot').trim()||'#fff',grid=css.getPropertyValue('--grid').trim()||'#ddd',tick=css.getPropertyValue('--tick').trim()||'#333',border=css.getPropertyValue('--border').trim()||'#ccc',sweetColor=css.getPropertyValue('--sweet-spot').trim()||'#a96d00';
- resetHighlight(copy);copy.querySelectorAll('.point-hit,.frontier-hit,.sweet-hit').forEach(e=>e.remove());copy.querySelectorAll('.svg-point').forEach(e=>e.setAttribute('stroke',plot));
+ resetHighlight(copy);copy.querySelectorAll('.point-hit,.frontier-hit,.sweet-hit').forEach(e=>e.remove());copy.querySelectorAll('.svg-point:not(.reference-point)').forEach(e=>e.setAttribute('stroke',plot));
  style.textContent=`.label-leader{pointer-events:none}.effort-connector{fill:none;stroke-width:1.6;stroke-opacity:.53}.svg-panel{fill:${plot};stroke:${border}}.svg-grid{stroke:${grid};stroke-width:1}.svg-label{font:${mobileLayout.matches?11:13}px 'Segoe UI',Arial,sans-serif;paint-order:stroke;stroke:${plot};stroke-width:3px;stroke-linejoin:round}.svg-tick{font:15px Arial;fill:${tick}}.svg-axislabel{font:17px Arial;fill:${tick}}.svg-frontier{stroke:#20b2a4;stroke-width:3;stroke-dasharray:8 5;fill:none} .svg-sweet{fill:none;stroke:${sweetColor};stroke-width:4;stroke-linecap:round;stroke-linejoin:round}.svg-point.sweet-member{stroke:${sweetColor};stroke-width:1.8}.sweet-emphasis .svg-frontier{opacity:.65}.sweet-emphasis .effort-connector{opacity:.35}.sweet-emphasis .svg-point:not(.sweet-member),.sweet-emphasis .svg-label:not(.sweet-member),.sweet-emphasis .label-leader:not(.sweet-member){opacity:.55}.sweet-emphasis .svg-point.sweet-member{stroke:${sweetColor};stroke-width:2.4}.sweet-emphasis .svg-label.sweet-member{font-weight:800}.sweet-emphasis .label-leader.sweet-member{stroke-width:1.2;stroke-opacity:1}`;
  copy.insertBefore(style,copy.firstChild);copy.setAttribute('xmlns',$ns);return new XMLSerializer().serializeToString(copy)}
 async function exportFile(){const k=$('export-kind').value,c=chart();if(c.locked)return;if(k.startsWith('original')){let file=db.static_charts?.[c.id]?.[k.split('-')[1]];if(file){const a=document.createElement('a');a.href=file;a.download=file.split('/').pop();document.body.append(a);a.click();a.remove()}return}
- if(k==='view-csv'){const fields=['provider','country','model','effort','score','cost','base_cost','discount','harness','source'];if(c.cost_unit)fields.push('cost_unit');if(c.cost_unit==='USD/trial')fields.push('trial_count','total_cost_usd','agent_version');const escCsv=v=>'"'+String(v??'').replaceAll('"','""')+'"';let csv=[fields.join(','),...visible().map(p=>fields.map(f=>escCsv(f==='cost_unit'?c.cost_unit:p[f])).join(','))].join('\r\n');save(new Blob([csv],{type:'text/csv;charset=utf-8'}),c.id+(c.private?'-private':'')+'-visible.csv');return}
+ if(k==='view-csv'){const fields=['provider','country','model','effort','score','cost','base_cost','discount','harness','source','reference','reference_for','measurement_version','measurement_snapshot'];if(c.cost_unit)fields.push('cost_unit');if(c.cost_unit==='USD/trial')fields.push('trial_count','total_cost_usd','agent_version');const escCsv=v=>'"'+String(v??'').replaceAll('"','""')+'"';let csv=[fields.join(','),...visible().map(p=>fields.map(f=>escCsv(f==='cost_unit'?c.cost_unit:p[f])).join(','))].join('\r\n');save(new Blob([csv],{type:'text/csv;charset=utf-8'}),c.id+(c.private?'-private':'')+'-visible.csv');return}
  const serialized=svgText();if(!serialized)return;if(k==='view-svg'){save(new Blob([serialized],{type:'image/svg+xml'}),c.id+(c.private?'-private':'')+'-visible.svg');return}
  const url=URL.createObjectURL(new Blob([serialized],{type:'image/svg+xml'}));const image=new Image();try{await new Promise((res,rej)=>{image.onload=res;image.onerror=rej;image.src=url});const canvas=document.createElement('canvas');canvas.width=2880;canvas.height=1470;const ctx=canvas.getContext('2d');const bg=getComputedStyle(document.documentElement).getPropertyValue('--plot').trim()||'#fff';ctx.fillStyle=bg;ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(image,0,0,canvas.width,canvas.height);const png=await new Promise(res=>canvas.toBlob(res,'image/png'));if(png)save(png,c.id+(c.private?'-private':'')+'-visible.png')}finally{URL.revokeObjectURL(url)}}
 function syncFullscreenButton(){const active=Boolean(document.fullscreenElement||$('chart-card').classList.contains('fullscreen-fallback'));const button=$('fullscreen-toggle');button.textContent=active?'×':'⛶';button.title=active?'Exit fullscreen':'Enter fullscreen';button.setAttribute('aria-label',button.title);}

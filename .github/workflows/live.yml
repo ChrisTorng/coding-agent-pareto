@@ -99,7 +99,7 @@ jobs:
                   assert page.locator('#benchmark-picker option[value="Terminal-Bench 4.1 per trial"]').count()==1
                   page.locator('.platform-btn[data-platform=Codex]').click()
                   assert page.locator('#benchmark-picker').input_value()=='AA Intelligence Index'
-                  assert page.locator('#benchmark-picker option[value="AA Coding Agent Index"]').count()==0
+                  assert page.locator('#benchmark-picker option[value="AA Coding Agent Index"]').count()==1
                   assert page.locator('#locked-message').is_visible()
                   assert page.locator('#catalog-rows tr').count()>=7
                   assert 'credits / 1M tokens' in page.locator('#catalog-rows').inner_text()
@@ -112,7 +112,7 @@ jobs:
                   assert 'harness=' not in page.url
                   assert page.evaluate("() => viewPoints().some(r=>!isCodexRun(r.harness))")
                   page.locator('.platform-btn[data-platform=Copilot]').click()
-                  assert page.locator('#benchmark-picker option[value="AA Coding Agent Index"]').count()==0
+                  assert page.locator('#benchmark-picker option[value="AA Coding Agent Index"]').count()==1
                   assert page.locator('#benchmark-picker option[value="AA Intelligence Index"]').count()==1
                   assert page.locator('label:has(#version-picker)').inner_text().startswith('Version')
                   page.locator('#benchmark-picker').select_option('AA Intelligence Index')

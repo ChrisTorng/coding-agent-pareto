@@ -25,6 +25,14 @@ aa_chart=json.loads(json.dumps(data['charts'][0]))
 aa_chart.update({k:aa_manifest[k] for k in ('id','benchmark','version','snapshot','platforms')})
 aa_chart.update(label='Synthetic cross-agent benchmark',separate_agents=True)
 aa_chart['points']=[{**private['charts'][0]['points'][0], 'harness':'Synthetic Agent','score':42,'cost':0.25,'base_cost':0.25,'discount':1,'source':'https://example.com/synthetic-aa'}]
+# Synthetic measurements: native exact effort takes precedence, other effort is
+# reference only, unknown platform model never enters a Kiro view.
+reference={**c['points'][0], 'harness':'Codex','score':99,'cost':0.01,'base_cost':0.01,'source':'https://example.com/synthetic-reference'}
+native={**reference,'harness':'Kiro','score':41,'cost':0.4,'base_cost':0.4}
+another={**reference,'effort':'high','score':98}
+missing={**reference,'model':'Not in Kiro'}
+private['catalog'][next(i for i,m in enumerate(private['catalog']) if m['model']=='Synthetic Alpha')]['platforms']['Kiro']={'status':'Active'}
+aa_chart['points'].extend([reference,native,another,missing])
 private['charts'].append(aa_chart)
 # Authenticated version can contain additional private measurements without duplicating the public entry.
 extra=json.loads(json.dumps(private['charts'][0]['points'][0]))
@@ -101,7 +109,7 @@ with sync_playwright() as pw:
                 page.locator('#public-only').wait_for()
             page.locator('.platform-btn[data-platform=Codex]').click()
             assert page.locator('#benchmark-picker').input_value()=='AA Intelligence Index'
-            assert page.locator('#benchmark-picker option[value="AA Coding Agent Index"]').count()==0
+            assert page.locator('#benchmark-picker option[value="AA Coding Agent Index"]').count()==1
             assert page.locator('#catalog-heading').inner_text()=='Codex model catalog'
             assert 'Synthetic Unscored' in page.locator('#catalog-rows').inner_text()
             assert '6 / 1 / 30 credits / 1M tokens' in page.locator('#catalog-rows').inner_text()
@@ -136,6 +144,26 @@ with sync_playwright() as pw:
                 assert page.locator('#benchmark-picker').input_value()=='AA Coding Agent Index'
                 assert page.evaluate("() => db.charts[0].points.some(p=>p.effort==='synthetic-private-effort')")
                 assert page.evaluate("() => !db.charts.some(c=>c.platforms[0]!=='All'&&c.points.some(p=>p.harness==='Codex'))")
+                page.locator('.platform-btn[data-platform=Kiro]').click()
+                page.locator('#benchmark-picker').select_option('AA Coding Agent Index')
+                assert page.evaluate("""() => {
+                  const p=chart().points;
+                  return p.filter(x=>x.model==='Synthetic Alpha').length===2 &&
+                    p.some(x=>x.model==='Synthetic Alpha'&&x.harness==='Kiro'&&!x.reference) &&
+                    p.some(x=>x.model==='Synthetic Alpha'&&x.harness==='Codex'&&x.reference&&x.effort==='high') &&
+                    !p.some(x=>x.model==='Not in Kiro') &&
+                    frontier(p).every(x=>!x.reference)&&sweetSpot(p).every(x=>!x.reference);
+                }""")
+                assert page.locator('.reference-point').count()>=1
+                assert page.locator('.reference-point').first.get_attribute('fill')=='none'
+                assert page.locator('.reference-point.frontier-member,.reference-point.sweet-member').count()==0
+                assert 'Reference' in page.locator('#rows').inner_text()
+                assert 'agent=Kiro' in page.url
+                page.reload()
+                page.locator('#public-only').wait_for()
+                assert page.locator('#platform-heading').inner_text()=='Kiro'
+                assert page.locator('#benchmark-picker').input_value()=='AA Coding Agent Index'
+                assert page.locator('.reference-point').count()>=1
                 page.locator('.platform-btn[data-platform=Copilot]').click()
                 page.locator('#benchmark-picker').select_option('AA Intelligence Index')
                 page.locator('#version-picker').select_option('synthetic_private_test')
@@ -171,7 +199,7 @@ with sync_playwright() as pw:
             else:
                 assert not page.locator('#public-only').is_visible()
                 page.locator('.platform-btn[data-platform=Copilot]').click()
-                assert page.locator('#benchmark-picker option[value="AA Coding Agent Index"]').count()==0
+                assert page.locator('#benchmark-picker option[value="AA Coding Agent Index"]').count()==1
                 page.locator('#benchmark-picker').select_option('AA Intelligence Index')
                 page.locator('#version-picker').select_option('synthetic_private_test')
             assert '🔒' in page.locator('#version-picker option:checked').inner_text()

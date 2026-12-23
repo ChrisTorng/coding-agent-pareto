@@ -29,10 +29,15 @@ aa_chart['points']=[{**private['charts'][0]['points'][0], 'harness':'Synthetic A
 # reference only, unknown platform model never enters a Kiro view.
 reference={**c['points'][0], 'harness':'Codex','score':99,'cost':0.01,'base_cost':0.01,'source':'https://example.com/synthetic-reference'}
 native={**reference,'harness':'Kiro','score':41,'cost':0.4,'base_cost':0.4}
-another={**reference,'effort':'high','score':98}
+another={**reference,'effort':'high','score':41,'cost':0.3,'base_cost':0.3}
+extreme={**reference,'model':'Synthetic Beta','score':99,'cost':100,'base_cost':100}
+private['catalog'][next(i for i,m in enumerate(private['catalog']) if m['model']=='Synthetic Beta')]['platforms']['Kiro']={'status':'Active'}
 missing={**reference,'model':'Not in Kiro'}
 private['catalog'][next(i for i,m in enumerate(private['catalog']) if m['model']=='Synthetic Alpha')]['platforms']['Kiro']={'status':'Active'}
-aa_chart['points'].extend([reference,native,another,missing])
+aa_chart['points'].extend([reference,native,another,extreme,missing])
+aa2_manifest=next(x for x in data['locked_charts'] if x['benchmark']=='AA Coding Agent Index' and x['version']=='2.0')
+aa2={**aa_chart,**{k:aa2_manifest[k] for k in ('id','version','snapshot')},'points':[{**p,'measurement_version':'2.0'} for p in aa_chart['points'] if p.get('harness')!='Kiro']}
+private['charts'].append(aa2)
 private['charts'].append(aa_chart)
 # Authenticated version can contain additional private measurements without duplicating the public entry.
 extra=json.loads(json.dumps(private['charts'][0]['points'][0]))
@@ -54,6 +59,8 @@ existing=next(m for m in private['catalog'] if m['model']==models[0]['model'] an
 existing['platforms'].update(models[0]['platforms'])
 data['catalog'].extend(models)
 private['charts'].append(cx)
+ki={**cx,'platforms':['Kiro'],'id':'synthetic_kiro_intelligence','label':'Synthetic Kiro model benchmark'}
+private['charts'].append(ki)
 data['locked_charts'].append({k:cx[k] for k in ('id','benchmark','version','snapshot','platforms')}|{'models':[{'provider':models[0]['provider'],'model':models[0]['model']}]})
 # Check the icon geometry independently of rendering and browser size.
 ns={'s':'http://www.w3.org/2000/svg'}
@@ -108,6 +115,9 @@ with sync_playwright() as pw:
             if logged:
                 page.locator('#public-only').wait_for()
             page.locator('.platform-btn[data-platform=Codex]').click()
+            if logged:
+                assert page.locator('#benchmark-picker').input_value()=='AA Coding Agent Index'
+                page.locator('#benchmark-picker').select_option('AA Intelligence Index')
             assert page.locator('#benchmark-picker').input_value()=='AA Intelligence Index'
             assert page.locator('#benchmark-picker option[value="AA Coding Agent Index"]').count()==1
             assert page.locator('#catalog-heading').inner_text()=='Codex model catalog'
@@ -158,6 +168,36 @@ with sync_playwright() as pw:
                 assert page.locator('.reference-point').first.get_attribute('fill')=='none'
                 assert page.locator('.reference-point.frontier-member,.reference-point.sweet-member').count()==0
                 assert 'Reference' in page.locator('#rows').inner_text()
+                assert page.evaluate('() => bounds.xmax < 1 && bounds.ymax < 60')
+                assert page.locator('.legend-section').filter(has_text='Agents').count()==0
+                assert not any('Codex' in x or '○' in x for x in page.locator('.svg-label').all_text_contents())
+                original_bounds=page.evaluate('() => JSON.stringify(bounds)')
+                if width<=780 and page.locator('#mobile-legend').get_attribute('aria-expanded')=='false':
+                    page.locator('#mobile-legend').click()
+                page.locator('#reference-toggle').click()
+                assert page.locator('#reference-toggle').get_attribute('aria-pressed')=='false'
+                assert page.locator('.reference-point').count()==0
+                assert page.evaluate('() => JSON.stringify(bounds)')==original_bounds
+                page.locator('#reference-toggle').click()
+                assert page.locator('.reference-point').count()>=1
+                assert page.evaluate('() => JSON.stringify(bounds)')==original_bounds
+                page.locator('#version-picker').select_option('agent_index_kiro_2_0')
+                assert page.evaluate('() => chart().points.every(p=>p.reference) && frontier(chart().points).length===0')
+                reference_bounds=page.evaluate('() => JSON.stringify(bounds)')
+                page.locator('#reference-toggle').click()
+                assert page.locator('#chart-area svg').count()==1 and page.locator('.reference-point').count()==0
+                assert page.evaluate('() => JSON.stringify(bounds)')==reference_bounds
+                page.locator('#reference-toggle').click()
+                assert page.locator('.reference-point').count()>0
+                page.locator('#benchmark-picker').select_option('AA Intelligence Index')
+                page.locator('#benchmark-picker').select_option('AA Coding Agent Index')
+                assert page.locator('#version-picker').input_value()=='agent_index_kiro_2_0'
+                page.locator('.platform-btn[data-platform=Codex]').click()
+                assert page.locator('#benchmark-picker').input_value()=='AA Coding Agent Index'
+                assert page.locator('#version-picker').input_value()=='agent_index_codex_2_0'
+                page.locator('.platform-btn[data-platform=Kiro]').click()
+                assert page.locator('#version-picker').input_value()=='agent_index_kiro_2_0'
+                page.locator('#version-picker').select_option('agent_index_kiro_2_1')
                 assert 'agent=Kiro' in page.url
                 page.reload()
                 page.locator('#public-only').wait_for()

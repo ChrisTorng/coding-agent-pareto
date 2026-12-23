@@ -8,6 +8,8 @@ const CODING_AGENTS=['All','Copilot','Kiro','Claude Code','Codex'];
 let codexRunsOnly=false;
 let db=null, platform='All', chartId='', chosen=new Set(), expanded=new Set(), labelMode='on', bounds=null, limits=null, costScale='linear', sidebarWidth=275, sidebarHidden=false, sidebarScroll=0;
 let rangeMode='pareto', pointMode='all', paretoLabelsOnly=false, sweetSpotEnabled=false, autoBounds=null, draggingAxis=false, previewFrame=0, lastPreviewAt=0;
+let showReferences=true,benchmarkIntent=null;
+const versionPreferences=new Map();
 const costDecimals=x=>Math.abs(x)<1e-9?0:Math.abs(x)<0.1?3:2;
 const money=x=>'$'+Number(x).toLocaleString('en-US',{maximumFractionDigits:costDecimals(x),minimumFractionDigits:0});
 const shortCost=x=>Number(Number(x).toFixed(costDecimals(x)));
@@ -87,7 +89,7 @@ function indexViews(dataset,agent,locked=false){
 }
 function indexNativeKeys(){return new Set(charts().filter(c=>c.agent_index).flatMap(c=>c.points.filter(p=>!p.reference).map(key)))}
 function referenceLabel(p){return p.reference?'Reference ('+p.harness+'; not '+p.reference_for+')':'Measured in '+p.harness}
-function seriesLabel(p,c){return p.model+(c.separate_agents&&p.harness?' / '+p.harness:'')+(p.reference?' ○':'')}
+function seriesLabel(p,c){return p.model+(c.separate_agents&&!c.agent_index&&p.harness?' / '+p.harness:'')}
 function catalogs(){const keys=eligibleScoredKeys(),native=indexNativeKeys();return db.catalog.filter(m=>(m.platforms?.[platform]||native.has(key(m)))&&keys.has(key(m)));}
 function crossAgentBenchmark(benchmark,version){return benchmark.startsWith('Harness Hub ')||benchmark==='AA Coding Agent Index'||benchmark==='Terminal-Bench 4.1 per trial'||(benchmark==='Terminal-Bench'&&String(version)==='4.1')}
 function platformMeasurement(benchmark,agent,p){
@@ -177,10 +179,11 @@ function renderPromotions(){
 }
 function visible(){
  const base=scored(), unique=new Set(frontier(base));
- return base.filter(p=>(pointMode==='all'||unique.has(p))&&p.cost>=bounds.xmin-1e-8&&p.cost<=bounds.xmax+1e-8&&p.score>=bounds.ymin-1e-8&&p.score<=bounds.ymax+1e-8);
+ return base.filter(p=>(showReferences||!p.reference)&&(pointMode==='all'||unique.has(p))&&p.cost>=bounds.xmin-1e-8&&p.cost<=bounds.xmax+1e-8&&p.score>=bounds.ymin-1e-8&&p.score<=bounds.ymax+1e-8);
 }
 function newestFirst(a,b){return String(b.snapshot).localeCompare(String(a.snapshot))||Number(Boolean(b.coverage_default))-Number(Boolean(a.coverage_default))||String(b.version).localeCompare(String(a.version),undefined,{numeric:true})||String(a.id).localeCompare(String(b.id))}
 function latestChart(list){const available=list.filter(c=>!c.locked);return [...(available.length?available:list)].sort(newestFirst)[0]}
+function preferredChart(benchmark,version){const siblings=charts().filter(c=>c.benchmark===benchmark);const wanted=versionPreferences.get(benchmark)??version;return siblings.find(c=>String(c.version)===String(wanted))||latestChart(siblings)}
 function defaultChart(){const list=charts().filter(c=>!c.locked);return latestChart(list.filter(c=>c.benchmark===(platform==='All'?'AA Coding Agent Index':'AA Intelligence Index')))||latestChart(list.filter(c=>c.benchmark===list[0]?.benchmark))||latestChart(charts())}
 function setAutoRangeFromSelection(){rangeReset();}
 function numericEquals(a,b){return Math.abs(a-b)<=Math.max(1e-6,Math.abs(b)*1e-6)}
@@ -209,6 +212,7 @@ function writeQuery(){
  if(paretoLabelsOnly)q.set('paretoLabels','1');
  if(sweetSpotEnabled)q.set('sweetSpot','1');
  if(priceView!=='current')q.set('price',priceView);
+ if(!showReferences)q.set('references','off');
  for(const a of ['x','y'])for(const side of ['min','max']){
    const field=a+side,v=bounds[field],d=autoBounds[field];
    if(!numericEquals(v,d))q.set(field,String(Number(v.toPrecision(6))));
@@ -221,6 +225,9 @@ function restoreQuery(q){
      (q.has('version')?charts().find(c=>c.benchmark===(q.get('benchmark')||chart()?.benchmark)&&String(c.version)===q.get('version')):null)||
      (q.has('benchmark')?latestChart(charts().filter(c=>c.benchmark===q.get('benchmark'))):null);
  if(target){chartId=target.id;renderVersionOptions();}
+ benchmarkIntent=q.get('benchmark')||chart()?.benchmark||null;
+ if(q.has('version')&&chart()?.benchmark)versionPreferences.set(chart().benchmark,q.get('version'));
+ showReferences=q.get('references')!=='off';
  costScale=q.get('scale')==='log'?'log':'linear';
  document.querySelector(`input[name="cost-scale"][value="${costScale}"]`).checked=true;
  rangeMode=q.get('range')==='all'?'all':'pareto';$('range-mode').checked=rangeMode==='pareto';
@@ -261,9 +268,13 @@ function rangeReset(){
  const costs=all.map(p=>p.cost).filter(x=>x>0),scores=all.map(p=>p.score);
  const costHigh=Math.max(1,...costs),scoreLow=Math.min(...scores),scoreHigh=Math.max(...scores);
  limits={xmin:costScale==='log'?logFloor():0,xmax:Number((costHigh*1.07).toPrecision(6)),ymin:0,ymax:100};
- const pareto=frontier(selected.length?selected:all);
  const base=selected.length?selected:all;
- const focus=rangeMode==='pareto'&&pareto.length?[...pareto,...base.filter(p=>p.reference)]:base;
+ const native=frontier(base);
+ // Reference points never enlarge a native Pareto viewport. Where there is no
+ // native result, use the reference envelope only to position the viewport,
+ // never to create a native frontier. Visibility toggles don't recalculate axes.
+ const viewportFront=native.length?native:upperFrontier(base);
+ const focus=rangeMode==='pareto'&&viewportFront.length?viewportFront:base;
  const fcost=focus.map(p=>p.cost),fscores=focus.map(p=>p.score);
  const lo=Math.min(...fcost),hi=Math.max(...fcost),ys=Math.min(...fscores),yh=Math.max(...fscores);
  const costSpan=Math.max(hi-lo,hi*.02,.01);const ySpan=Math.max(yh-ys,2);
@@ -330,12 +341,12 @@ function resolvePlatform(q){
  if(b==='AA Coding Agent Index'||b==='Terminal-Bench 4.1 per trial'||(b==='Terminal-Bench'&&q.get('version')==='4.1')||(target&&[...db.charts,...(db.locked_charts||[])].some(c=>c.id===target&&c.platforms.includes('All'))))return 'All';
  return CODING_AGENTS.includes(q.get('agent'))?q.get('agent'):'All';
 }
-function choosePlatform(name,skipQuery=false){if(!db||!CODING_AGENTS.includes(name))return;if(name!==platform){pinnedLegend.clear();codexRunsOnly=false;}platform=name;
+function choosePlatform(name,skipQuery=false){if(!db||!CODING_AGENTS.includes(name))return;const previous=chart();const wanted=benchmarkIntent||previous?.benchmark;const previousVersion=previous?.benchmark===wanted?previous.version:undefined;if(!skipQuery&&!benchmarkIntent&&wanted)benchmarkIntent=wanted;if(name!==platform){pinnedLegend.clear();codexRunsOnly=false;}platform=name;
  if(!charts().length){platform='All';codexRunsOnly=false;}
  const excluded=getExclusions();chosen=new Set(catalogs().filter(m=>!excluded.has(key(m))).map(key));expanded=new Set();$('model-search').value='';
  document.querySelectorAll('.platform-btn').forEach(b=>{b.classList.toggle('active',b.dataset.platform===platform);b.setAttribute('aria-pressed',b.dataset.platform===platform?'true':'false');});
  $('platform-full').value=platform;$('platform-heading').textContent=platform==='Copilot'?'GitHub Copilot':platform==='All'?'All coding agents':platform;
- chartId=defaultChart().id;renderBenchmarkOptions();rangeReset();renderAll();if(!skipQuery)writeQuery();requestAnimationFrame(()=>{$('filters').scrollTop=sidebarScroll});}
+ chartId=(preferredChart(wanted,previousVersion)||defaultChart()).id;renderBenchmarkOptions();rangeReset();renderAll();if(!skipQuery)writeQuery();requestAnimationFrame(()=>{$('filters').scrollTop=sidebarScroll});}
 function renderTree(){const locked=Boolean(chart()?.locked);const treeModels=locked?(codexRunsOnly?[]:chart().models).map(m=>({...m,country:publicDB.catalog.find(x=>key(x)===key(m))?.country||'—'})):catalogs();const host=$('providers'),s=$('model-search').value.trim().toLowerCase(),oldScroll=$('filters').scrollTop;
  let prs=[...new Set(treeModels.map(m=>m.provider))].sort((a,b)=>a.localeCompare(b));
  host.replaceChildren(...prs.filter(pr=>{const models=treeModels.filter(m=>m.provider===pr);return !s||pr.toLowerCase().includes(s)||models.some(m=>m.model.toLowerCase().includes(s))}).map(pr=>{
@@ -357,7 +368,8 @@ function renderTree(){const locked=Boolean(chart()?.locked);const treeModels=loc
 }
 function svg(tag,attrs={},parent){const e=document.createElementNS($ns,tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,String(v));if(parent)parent.append(e);return e}
 function txt(parent,x,y,s,attrs={}){const t=svg('text',{x,y,...attrs},parent);t.textContent=s;return t}
-function frontier(points){let high=-Infinity;return points.filter(p=>!p.reference).sort((a,b)=>a.cost-b.cost||b.score-a.score).filter(p=>{if(p.score>high+1e-8){high=p.score;return true}return false})}
+function upperFrontier(points){let high=-Infinity;return [...points].sort((a,b)=>a.cost-b.cost||b.score-a.score).filter(p=>{if(p.score>high+1e-8){high=p.score;return true}return false})}
+function frontier(points){return upperFrontier(points.filter(p=>!p.reference))}
 
 // Supported efficient points only: remove below-chord points on the upper concave hull.
 // A point is a Sweet Spot if it maximizes score - lambda * cost for any
@@ -515,7 +527,7 @@ function placeChartLabels(items, plot, mobile, points, focused=false) {
 }
 function graph(points){
  const host=$('chart-area');hideTip();host.replaceChildren();$('price-control').replaceChildren();$('price-control').hidden=true;
- if(!points.length){host.innerHTML='<p class="empty">No measured points in this range. References are excluded when Pareto Points Only is enabled. Widen the axes or choose another benchmark.</p>';$('chart-legend').replaceChildren();return}
+ if(!points.length&&!chart().agent_index){host.innerHTML='<p class="empty">No measured points in this range. Widen the axes or choose another benchmark.</p>';$('chart-legend').replaceChildren();return}
  const fs=Boolean(document.fullscreenElement||$('chart-card').classList.contains('fullscreen-fallback'));
  const mobile=mobileLayout.matches;
  const w=mobile?Math.max(240,Math.round(host.clientWidth)||320):Math.max(300,Math.round(host.clientWidth)||1200),height=mobile?Math.max(260,Math.min(430,Math.round(w*.85))):fs?Math.max(160,Math.round(host.clientHeight)||600):Math.max(430,Math.min(720,Math.round(w*.52)));
@@ -555,6 +567,8 @@ function graph(points){
   bindHighlight(hit,()=>showSweetSpot(s),()=>clearSeries(s));
  }
  const groups=new Map();for(const p of points){const k=key(p)+(chart().separate_agents?'\0'+(p.harness||''):'');if(!groups.has(k))groups.set(k,[]);groups.get(k).push(p)}
+ const representatives=new Map();if(chart().agent_index)for(const p of [...points].sort((a,b)=>Number(!!a.reference)-Number(!!b.reference)||a.cost-b.cost||b.score-a.score)){const k=variantKey(p);if(!representatives.has(k))representatives.set(k,p)}
+ if(!points.length)txt(s,plot.x+plot.w/2,plot.y+plot.h/2,!showReferences?'Reference points hidden. Click Reference to show them.':'No points in range. Pareto-only points require native results.',{'text-anchor':'middle',class:'svg-axislabel'});
  const layers=svg('g',{class:'series-root'},s),labelItems=[];
  for(const [id,series] of groups){
   const ordered=orderedEfforts(series);const p0=series[0];
@@ -568,8 +582,8 @@ function graph(points){
     const attrs={fill:p.reference?'none':col,stroke:p.reference?col:'var(--plot)',...(p.reference?{style:'stroke:'+col+';fill:none'}:{}),'stroke-width':p.reference?2:.8,class:pointClass,tabindex:0,role:'button','aria-label':`${p.model} ${p.effort}: score ${p.score}, cost ${p.cost}${p.reference?', '+referenceLabel(p):''}`};
     const dot=d?svg('path',{d,...attrs},family):svg('circle',{cx:x,cy:y,r:radius,...attrs},family);
     for(const target of [dot,hit]){bindHighlight(target,e=>{showSeries(s,id);showTip(p,e)},()=>{clearSeries(s);hideTip()});target.addEventListener('mousemove',moveTip)}
-    if(labelMode==='none'||paretoLabelsOnly&&!front.has(p))continue;
-    const label=p.model+(p.effort&&p.effort!=='default'?' / '+p.effort:'')+(chart().separate_agents?' · '+p.harness:'')+(p.reference?' ○':'');
+    if(labelMode==='none'||paretoLabelsOnly&&!front.has(p)||chart().agent_index&&representatives.get(variantKey(p))!==p)continue;
+    const label=p.model+(p.effort&&p.effort!=='default'?' / '+p.effort:'')+(chart().separate_agents&&!chart().agent_index?' · '+p.harness:'');
     const node=txt(family,0,0,label,{class:'svg-label'+memberClass,fill:col,visibility:'hidden'});
     labelItems.push({x,y,label,node,family,col,isFront,isSweet,id});
   }
@@ -615,15 +629,20 @@ function graph(points){
  };
  const legend=$('chart-legend');legend.replaceChildren();s.legendEntries=new Map();const providers=[...new Set(points.map(p=>p.provider))].sort(vendorCompare);
  const makeLegend=(label,title)=>{const group=document.createElement('span');group.className='legend-section';const h=document.createElement('b');h.textContent=title;group.append(h);legend.append(group);return group};
- const vendorLegend=makeLegend('vendor','Vendors');if(chart().agent_index){const ref=document.createElement('span');ref.className='legend-item';ref.textContent='○ Reference (other agent; excluded from Pareto)';vendorLegend.append(ref)}for(const pr of providers){const e=document.createElement('span');e.className='legend-item';const sample=document.createElementNS($ns,'svg');sample.setAttribute('viewBox','0 0 28 28');const shape=vendorShape(pr);const p=points.find(x=>x.provider===pr);if(shape==='circle')svg('circle',{cx:14,cy:14,r:8,fill:baseColor(p)},sample);else svg('path',{d:markerPath(shape,14,14,9),fill:baseColor(p)},sample);e.append(sample,document.createTextNode(pr));e.tabIndex=0;e.setAttribute('role','button');e.setAttribute('aria-label','Highlight '+pr);bindLegend(s,e,'vendor:'+pr,{kind:'series',ids:[...groups].filter(([,ps])=>ps[0].provider===pr).map(([id])=>id)});vendorLegend.append(e)}
+ const vendorLegend=makeLegend('vendor','Vendors');if(chart().agent_index&&chart().points.some(p=>p.reference)){const ref=document.createElement('button');ref.type='button';ref.className='legend-item reference-toggle';ref.id='reference-toggle';ref.textContent='○ Reference (other agent; excluded from Pareto)';ref.setAttribute('aria-pressed',String(showReferences));ref.title='Toggle reference points without changing the axis range';ref.addEventListener('click',()=>{showReferences=!showReferences;renderContent();writeQuery();$('reference-toggle')?.focus()});vendorLegend.append(ref)}for(const pr of providers){const e=document.createElement('span');e.className='legend-item';const sample=document.createElementNS($ns,'svg');sample.setAttribute('viewBox','0 0 28 28');const shape=vendorShape(pr);const p=points.find(x=>x.provider===pr);if(shape==='circle')svg('circle',{cx:14,cy:14,r:8,fill:baseColor(p)},sample);else svg('path',{d:markerPath(shape,14,14,9),fill:baseColor(p)},sample);e.append(sample,document.createTextNode(pr));e.tabIndex=0;e.setAttribute('role','button');e.setAttribute('aria-label','Highlight '+pr);bindLegend(s,e,'vendor:'+pr,{kind:'series',ids:[...groups].filter(([,ps])=>ps[0].provider===pr).map(([id])=>id)});vendorLegend.append(e)}
  if(best.length>1){const item=document.createElement('span');item.className='legend-item pareto-legend';item.tabIndex=0;item.setAttribute('role','button');item.setAttribute('aria-label','Highlight Pareto frontier');item.textContent='Pareto';bindLegend(s,item,'pareto',{kind:'pareto'});vendorLegend.append(item)}
  if(sweetVisible.length){
   const item=document.createElement('span');item.className='legend-item sweet-legend'+(sweetSpotEnabled?' sweet-selected':'');item.tabIndex=0;item.setAttribute('role','button');item.setAttribute('aria-label','Highlight Sweet Spot');item.setAttribute('aria-pressed',String(sweetSpotEnabled));item.title='Hover to highlight; click to pin or unpin';item.textContent='Sweet Spot';
   bindLegend(s,item,'sweet',{kind:'sweet'});
   vendorLegend.append(item)
  }
- if(chart().separate_agents){const agentLegend=makeLegend('agents','Agents');for(const h of [...new Set(points.map(p=>p.harness))].sort()){const e=document.createElement('span');e.className='legend-item';e.textContent=h;e.tabIndex=0;e.setAttribute('role','button');e.setAttribute('aria-label','Highlight agent '+h);bindLegend(s,e,'agent:'+h,{kind:'series',ids:[...groups].filter(([,ps])=>ps[0].harness===h).map(([id])=>id)});agentLegend.append(e)}}
- const modelLegend=makeLegend('models','Models');for(const [id,series] of [...groups].sort((a,b)=>modelCompare(a[1][0],b[1][0])||a[0].localeCompare(b[0]))){const p=series[0],e=document.createElement('span');e.className='legend-item';const sw=document.createElement('i');sw.style.background=p.reference?'transparent':baseColor(p);if(p.reference)sw.style.border='2px solid '+baseColor(p);e.append(sw,document.createTextNode(seriesLabel(p,chart())+(p.discount<1?' −'+fmt((1-p.discount)*100)+'%':'')));e.title=pointPriceNote(p);e.tabIndex=0;e.setAttribute('role','button');e.setAttribute('aria-label','Highlight '+p.model+(chart().separate_agents?' / '+(p.harness||''):''));bindLegend(s,e,'model:'+id,{kind:'series',ids:[id]});modelLegend.append(e)}
+ if(chart().separate_agents&&platform==='All'){const agentLegend=makeLegend('agents','Agents');for(const h of [...new Set(points.map(p=>p.harness))].sort()){const e=document.createElement('span');e.className='legend-item';e.textContent=h;e.tabIndex=0;e.setAttribute('role','button');e.setAttribute('aria-label','Highlight agent '+h);bindLegend(s,e,'agent:'+h,{kind:'series',ids:[...groups].filter(([,ps])=>ps[0].harness===h).map(([id])=>id)});agentLegend.append(e)}}
+ const modelLegend=makeLegend('models','Models'),modelGroups=new Map();
+ for(const [id,series] of groups){const k=chart().agent_index?key(series[0]):id;let entry=modelGroups.get(k);if(!entry)modelGroups.set(k,entry={ids:[],points:[]});entry.ids.push(id);entry.points.push(...series);}
+ for(const [id,entry] of [...modelGroups].sort((a,b)=>modelCompare(a[1].points[0],b[1].points[0])||a[0].localeCompare(b[0]))){const p=entry.points.find(p=>!p.reference)||entry.points[0],e=document.createElement('span');e.className='legend-item';const sw=document.createElement('i');sw.style.background=p.reference?'transparent':baseColor(p);if(p.reference)sw.style.border='2px solid '+baseColor(p);e.append(sw,document.createTextNode(seriesLabel(p,chart())+(p.discount<1?' −'+fmt((1-p.discount)*100)+'%':'')));
+  const h=[...new Set(entry.points.filter(q=>q.reference).map(q=>q.harness))];
+  e.title=[pointPriceNote(p),chart().agent_index?(entry.points.some(q=>!q.reference)?'Native: '+platform:'')+(h.length?' · Reference from '+h.join(', '):''):''].filter(Boolean).join(' · ');
+  e.tabIndex=0;e.setAttribute('role','button');e.setAttribute('aria-label','Highlight '+seriesLabel(p,chart()));bindLegend(s,e,'model:'+id,{kind:'series',ids:entry.ids});modelLegend.append(e)}
  s.relayoutLabels();clearSeries(s);
  if(chart().points.some(p=>canAdjustPoint(p,promotionFor(p.model),chart()))){
   const label=document.createElement('label');label.className='legend-item';label.title='Recalculate costs and frontier for the documented Fusion discount; snapshot preserves original estimates.';label.append(document.createTextNode('Price '));
@@ -662,7 +681,7 @@ function renderCatalog(){
 function renderContent(){if(!db)return;const c=chart();if(c.locked){renderLockedContent(c);return;}const ps=visible();graph(ps);$('point-count').textContent=`${ps.length} / ${scored().length} scored points visible`;$('axis-summary').textContent=`${money(bounds.xmin)}–${money(bounds.xmax)} (${costScale}) · ${pct(bounds.ymin)}–${pct(bounds.ymax)}%`;renderTables(ps);
  $('cost-axis-label').textContent=`${costLabel(c)} (USD)`;
  $('cost-table-label').textContent=costLabel(c);
- const src=c.cost_basis||'Benchmark task cost';$('platform-note').textContent=c.agent_index?`${ps.filter(p=>!p.reference).length} native / ${ps.filter(p=>p.reference).length} reference points visible. Hollow points use original same-version scores and costs; not ${platform} billing or measurements. ${!scored().some(p=>!p.reference)?'No native result in this version; no Pareto or Sweet Spot. ':''}`+src:platform==='All'?src+' · Each point is the measured model, effort and agent.':platform==='Codex'?'Model-only evaluation, not a Codex harness run. Chart: benchmark USD/task. Catalog: ChatGPT credits per 1M tokens.':(c.cost_unit==='USD/trial'||c.cost_unit==='USD/test')?src:c.cost_unit==='USD/full_submission_rounded'?'Terminal-Bench v4.1: official full-run cost rounded to $100; NOT USD/task. Agent may differ from selected platform.':(platform==='Kiro'?'Kiro credits are model multipliers; plotted task costs use benchmark reference estimates.':platform==='Claude Code'?'Claude Code uses Anthropic models; plotted costs are AA benchmark estimates.':'Benchmark USD/task estimates; only explicitly documented Fusion price adjustments affect plotted costs. Other offers are listed below, not assumed to be task costs.')+' · '+src;
+ const src=c.cost_basis||'Benchmark task cost';$('platform-note').textContent=c.agent_index?`${ps.filter(p=>!p.reference).length} native / ${ps.filter(p=>p.reference).length} reference points visible. Hollow points use original same-version scores and costs; not ${platform} billing or measurements. ${!scored().some(p=>!p.reference)?'No native result in this version; reference-only viewport, no native Pareto or Sweet Spot. ':''}`+src:platform==='All'?src+' · Each point is the measured model, effort and agent.':platform==='Codex'?'Model-only evaluation, not a Codex harness run. Chart: benchmark USD/task. Catalog: ChatGPT credits per 1M tokens.':(c.cost_unit==='USD/trial'||c.cost_unit==='USD/test')?src:c.cost_unit==='USD/full_submission_rounded'?'Terminal-Bench v4.1: official full-run cost rounded to $100; NOT USD/task. Agent may differ from selected platform.':(platform==='Kiro'?'Kiro credits are model multipliers; plotted task costs use benchmark reference estimates.':platform==='Claude Code'?'Claude Code uses Anthropic models; plotted costs are AA benchmark estimates.':'Benchmark USD/task estimates; only explicitly documented Fusion price adjustments affect plotted costs. Other offers are listed below, not assumed to be task costs.')+' · '+src;
 }
 function setLockedControls(locked){
  $('chart-card').classList.toggle('locked-chart',locked);
@@ -738,8 +757,8 @@ function attachEvents(){
  window.addEventListener('focus',refreshPricingDay);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshPricingDay()});setInterval(refreshPricingDay,60000);
  document.querySelectorAll('.platform-btn').forEach(b=>b.addEventListener('click',()=>choosePlatform(b.dataset.platform)));
  $('platform-full').addEventListener('change',e=>choosePlatform(e.target.value));
- $('benchmark-picker').addEventListener('change',e=>{const c=latestChart(charts().filter(c=>c.benchmark===e.target.value));if(c)setChart(c.id)});
- $('version-picker').addEventListener('change',e=>setChart(e.target.value));
+ $('benchmark-picker').addEventListener('change',e=>{benchmarkIntent=e.target.value;const c=preferredChart(benchmarkIntent);if(c)setChart(c.id)});
+ $('version-picker').addEventListener('change',e=>{const c=charts().find(c=>c.id===e.target.value);if(c){benchmarkIntent=c.benchmark;versionPreferences.set(c.benchmark,String(c.version));setChart(c.id)}});
  document.querySelectorAll('input[name="cost-scale"]').forEach(r=>r.addEventListener('change',e=>{if(e.target.checked)setCostScale(e.target.value)}));
  $('label-mode').addEventListener('change',e=>{labelMode=e.target.checked?'on':'none';renderContent();writeQuery()});
  $('pareto-labels').addEventListener('change',e=>{paretoLabelsOnly=e.target.checked;renderContent();writeQuery()});

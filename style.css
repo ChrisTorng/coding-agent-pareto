@@ -374,3 +374,16 @@ button:disabled,input:disabled,select:disabled{cursor:not-allowed;opacity:.48}
  .axis-label #cost-axis-label{display:inline}
  #price-control{margin-left:auto}
 }
+
+/* Align the controls in one horizontal row on desktop, including fieldset captions. */
+@media(min-width:821px){
+ .chart-card .selectors .compact-choice,.chart-card .selectors .choice-field,.chart-card .selectors .pareto-choice{align-self:end;min-height:32px;height:32px;align-items:center;align-content:center;margin:0;line-height:1.2}
+ .chart-card .selectors .compact-choice{min-width:0;flex-wrap:nowrap;gap:7px}
+ .chart-card .selectors .compact-choice legend,.chart-card .selectors .pareto-choice legend{float:left;width:auto;padding:0;margin:0 5px 0 0;line-height:32px;white-space:nowrap}
+ .chart-card .selectors .compact-choice label,.chart-card .selectors .choice-field,.chart-card .selectors .pareto-choice label{margin:0;line-height:1.2;align-items:center}
+ .chart-card:fullscreen .selectors .compact-choice,.chart-card.fullscreen-fallback .selectors .compact-choice{min-height:32px;min-width:0}
+}
+.reference-toggle{font:inherit;color:var(--muted);border:1px solid transparent;padding:2px 4px;border-radius:3px;background:transparent;cursor:pointer}
+.reference-toggle[aria-pressed="true"]{border-color:var(--accent);color:var(--ink);background:var(--accent-bg)}
+.reference-toggle[aria-pressed="false"]{opacity:.65}
+.reference-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:1px}

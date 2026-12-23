@@ -387,3 +387,44 @@ button:disabled,input:disabled,select:disabled{cursor:not-allowed;opacity:.48}
 .reference-toggle[aria-pressed="true"]{border-color:var(--accent);color:var(--ink);background:var(--accent-bg)}
 .reference-toggle[aria-pressed="false"]{opacity:.65}
 .reference-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+
+
+/* Two-row settings: captions align, selectable controls align beneath them. */
+@media(min-width:821px){
+ .chart-card .selectors .compact-choice,.chart-card .selectors .pareto-choice,
+ .chart-card:fullscreen .selectors .compact-choice,.chart-card.fullscreen-fallback .selectors .compact-choice,
+ .chart-card:fullscreen .selectors .pareto-choice,.chart-card.fullscreen-fallback .selectors .pareto-choice{
+  display:block;align-self:end;height:auto;min-height:0;line-height:1.2;white-space:nowrap
+ }
+ .chart-card .selectors .compact-choice legend,.chart-card .selectors .pareto-choice legend{
+  float:none;display:block;width:auto;padding:0;margin:0 0 3px;font-size:11px;font-weight:700;line-height:1.2
+ }
+ .chart-card .selectors .compact-choice label,.chart-card .selectors .pareto-choice label,
+ .chart-card .selectors .compact-choice .choice-field{
+  display:inline-flex;vertical-align:middle;align-items:center;min-height:33px;height:33px;padding:0;margin:0 7px 0 0;line-height:1.2
+ }
+ .chart-card .selectors .compact-choice label:last-child,.chart-card .selectors .pareto-choice label:last-child{margin-right:0}
+ .chart-card .axis-y{position:relative;padding-bottom:48px}
+ .chart-card .axis-y #reset-range{position:absolute;bottom:39px;margin:0}
+ .chart-card .axis-x,.chart-card:fullscreen .axis-x,.chart-card.fullscreen-fallback .axis-x{
+  display:flex;align-items:center;gap:12px;padding:0 1% 2px;flex-wrap:wrap
+ }
+ .chart-card .axis-label,.chart-card:fullscreen .axis-label,.chart-card.fullscreen-fallback .axis-label{
+  display:flex;flex:0 1 auto;align-items:center;gap:8px;margin:0;font-size:13px;white-space:nowrap
+ }
+ .chart-card #cost-axis-label,.chart-card:fullscreen #cost-axis-label,.chart-card.fullscreen-fallback #cost-axis-label{display:inline;font-weight:500}
+ .chart-card #axis-summary{display:none}
+ .chart-card #price-control,.chart-card:fullscreen #price-control,.chart-card.fullscreen-fallback #price-control{position:static;left:auto;right:auto;top:auto}
+ .chart-card .axis-x-controls{flex:1 1 260px;min-width:0}
+ .chart-card .axis-x-controls .dual-range{min-width:50px}
+}
+@media(max-width:820px){
+ .chart-card .selectors .compact-choice{grid-column:1/-1;gap:8px}
+ .chart-card .selectors .compact-choice .choice-field{min-height:0;height:auto;padding:0}
+ .chart-card .selectors .pareto-choice legend{float:none;display:block;width:100%;margin:0 0 3px;line-height:1.2}
+ .chart-card .axis-label{margin-bottom:3px}
+}
+.reference-member,.reference-member-hit,.reference-average{cursor:pointer}
+.reference-expanded .reference-member:focus-visible{stroke-width:4}
+
+.reference-average{pointer-events:all}

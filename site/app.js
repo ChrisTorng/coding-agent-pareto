@@ -88,7 +88,7 @@ function indexViews(dataset,agent,locked=false){
  cache.set(tag,views);return views;
 }
 function indexNativeKeys(){return new Set(charts().filter(c=>c.agent_index).flatMap(c=>c.points.filter(p=>!p.reference).map(key)))}
-function referenceLabel(p){return p.reference?'Reference ('+p.harness+'; not '+p.reference_for+')':'Measured in '+p.harness}
+function referenceLabel(p){if(p.members)return 'Reference mean ('+p.members.length+' measured results; not '+p.reference_for+')';return p.reference?'Reference ('+p.harness+'; not '+p.reference_for+')':'Measured in '+p.harness}
 function seriesLabel(p,c){return p.model+(c.separate_agents&&!c.agent_index&&p.harness?' / '+p.harness:'')}
 function catalogs(){const keys=eligibleScoredKeys(),native=indexNativeKeys();return db.catalog.filter(m=>(m.platforms?.[platform]||native.has(key(m)))&&keys.has(key(m)));}
 function crossAgentBenchmark(benchmark,version){return benchmark.startsWith('Harness Hub ')||benchmark==='AA Coding Agent Index'||benchmark==='Terminal-Bench 4.1 per trial'||(benchmark==='Terminal-Bench'&&String(version)==='4.1')}
@@ -142,10 +142,24 @@ function effectivePoint(p,promo,mode,day,c){
  return {...p,cost:p.base_cost*factor,discount:factor};
 }
 function isCodexRun(harness){return ['codex','codex cli','openai codex','openai codex cli'].includes(String(harness||'').trim().toLowerCase().replaceAll('-',' '));}
+// Aggregate only borrowed measurements of the same exact model and effort.
+// All-agent charts and native measurements remain individual measured results.
+function aggregateReferences(points){
+ const refs=new Map(),out=[];
+ for(const p of points){if(!p.reference){out.push(p);continue}const k=variantKey(p);if(!refs.has(k))refs.set(k,[]);refs.get(k).push(p)}
+ for(const members of refs.values()){
+  if(members.length===1){out.push(members[0]);continue}
+  const mean=field=>members.reduce((sum,p)=>sum+Number(p[field]),0)/members.length;
+  out.push({...members[0],score:mean('score'),cost:mean('cost'),base_cost:mean('cost'),harness:'Reference mean',discount:1,members});
+ }
+ return out;
+}
+function rawPoints(points){return points.flatMap(p=>p.members||[p]);}
 function viewPoints(){
  const c=chart(),day=pricingDay(),stamp=priceView+'|'+platform+'|'+day+'|'+codexRunsOnly;
  const cached=pricePointCache.get(c);if(cached?.stamp===stamp)return cached.points;
- const points=(codexRunsOnly?c.points.filter(p=>isCodexRun(p.harness)):c.points).map(p=>effectivePoint(p,promotionFor(p.model),priceView,day,c));
+ const measured=(codexRunsOnly?c.points.filter(p=>isCodexRun(p.harness)):c.points).map(p=>effectivePoint(p,promotionFor(p.model),priceView,day,c));
+ const points=c.agent_index?aggregateReferences(measured):measured;
  pricePointCache.set(c,{stamp,points});return points;
 }
 function scored(){return viewPoints().filter(p=>chosen.has(key(p)));}
@@ -258,14 +272,14 @@ function bindSidebar(){restoreSidebar();let scrollTimer;$('filters').addEventLis
 function scaleValue(a,v){return a==='x'&&costScale==='log'?Math.log10(Math.max(v,limits.xmin)):v}
 function unscaleValue(a,v){return a==='x'&&costScale==='log'?10**v:v}
 function logFloor(){
- const ps=scored().filter(p=>p.cost>0);const all=ps.length?ps:viewPoints().filter(p=>p.cost>0);
+ const ps=rawPoints(scored()).filter(p=>p.cost>0);const all=ps.length?ps:rawPoints(viewPoints()).filter(p=>p.cost>0);
  return Math.max(0.000001,Math.min(...all.map(p=>p.cost))*.93);
 }
 function rangeReset(){
  if(chart().locked){limits={xmin:costScale==='log'?.001:0,xmax:1,ymin:0,ymax:100};bounds={...limits};autoBounds={...bounds};return;}
  const all=viewPoints();const selected=scored();
  if(!all.length){limits={xmin:costScale==='log'?.001:0,xmax:1,ymin:0,ymax:100};bounds={...limits};autoBounds={...bounds};syncAxisInputs();return;}
- const costs=all.map(p=>p.cost).filter(x=>x>0),scores=all.map(p=>p.score);
+ const costs=rawPoints(all).map(p=>p.cost).filter(x=>x>0),scores=rawPoints(all).map(p=>p.score);
  const costHigh=Math.max(1,...costs),scoreLow=Math.min(...scores),scoreHigh=Math.max(...scores);
  limits={xmin:costScale==='log'?logFloor():0,xmax:Number((costHigh*1.07).toPrecision(6)),ymin:0,ymax:100};
  const base=selected.length?selected:all;
@@ -531,7 +545,7 @@ function graph(points){
  const fs=Boolean(document.fullscreenElement||$('chart-card').classList.contains('fullscreen-fallback'));
  const mobile=mobileLayout.matches;
  const w=mobile?Math.max(240,Math.round(host.clientWidth)||320):Math.max(300,Math.round(host.clientWidth)||1200),height=mobile?Math.max(260,Math.min(430,Math.round(w*.85))):fs?Math.max(160,Math.round(host.clientHeight)||600):Math.max(430,Math.min(720,Math.round(w*.52)));
- const plot=mobile?{x:43,y:15,w:w-57,h:height-49}:fs?{x:49,y:10,w:w-62,h:height-59}:{x:67,y:19,w:w-83,h:height-92};
+ const plot=mobile?{x:43,y:15,w:w-57,h:height-49}:fs?{x:49,y:10,w:w-62,h:height-42}:{x:67,y:19,w:w-83,h:height-54};
  const s=svg('svg',{viewBox:`0 0 ${w} ${height}`,role:'img','aria-label':chart().label+' interactive plot',preserveAspectRatio:'xMidYMid meet'},host);
  svg('rect',{x:plot.x,y:plot.y,width:plot.w,height:plot.h,class:'svg-panel'},s);
  const xp=x=>plot.x+(scaleValue('x',x)-scaleValue('x',bounds.xmin))/(scaleValue('x',bounds.xmax)-scaleValue('x',bounds.xmin))*plot.w;
@@ -547,7 +561,7 @@ function graph(points){
  for(const v of ticks){const x=xp(v);svg('line',{x1:x,x2:x,y1:plot.y,y2:plot.y+plot.h,class:'svg-grid'},s);txt(s,x,plot.y+plot.h+24,money(v),{'text-anchor':'middle',class:'svg-tick'})}
  const ystep=niceStep((bounds.ymax-bounds.ymin)/(mobile?5:7));
  for(let v=Math.ceil(bounds.ymin/ystep)*ystep;v<=bounds.ymax+1e-9;v+=ystep){const y=yp(v);svg('line',{x1:plot.x,x2:plot.x+plot.w,y1:y,y2:y,class:'svg-grid'},s);txt(s,plot.x-11,y+4,pct(v)+'%',{'text-anchor':'end',class:'svg-tick'})}
- if(!mobile)txt(s,plot.x+plot.w/2,height-(fs?7:14),`${costLabel(chart())} (USD, ${costScale})`,{'text-anchor':'middle',class:'svg-axislabel'});
+ 
  const scoreAll=scored();const hi=Math.max(...scoreAll.map(p=>p.score)),lo=Math.min(...scoreAll.map(p=>p.score));
  const front=new Set(frontier(scoreAll));const best=points.filter(p=>front.has(p)).sort((a,b)=>a.cost-b.cost);
  const sweet=new Set(sweetSpot(scoreAll));const sweetVisible=points.filter(p=>sweet.has(p)).sort((a,b)=>a.cost-b.cost);
@@ -566,22 +580,58 @@ function graph(points){
   const hit=svg('path',{d,class:'sweet-hit',fill:'none',stroke:'transparent','stroke-width':13,tabindex:0,role:'button','aria-label':'Highlight Sweet Spot'},s);
   bindHighlight(hit,()=>showSweetSpot(s),()=>clearSeries(s));
  }
- const groups=new Map();for(const p of points){const k=key(p)+(chart().separate_agents?'\0'+(p.harness||''):'');if(!groups.has(k))groups.set(k,[]);groups.get(k).push(p)}
+ const groups=new Map();for(const p of points){const k=key(p)+(chart().separate_agents?'\0'+(p.reference?'Reference series':p.harness||''):'');if(!groups.has(k))groups.set(k,[]);groups.get(k).push(p)}
  const representatives=new Map();if(chart().agent_index)for(const p of [...points].sort((a,b)=>Number(!!a.reference)-Number(!!b.reference)||a.cost-b.cost||b.score-a.score)){const k=variantKey(p);if(!representatives.has(k))representatives.set(k,p)}
  if(!points.length)txt(s,plot.x+plot.w/2,plot.y+plot.h/2,!showReferences?'Reference points hidden. Click Reference to show them.':'No points in range. Pareto-only points require native results.',{'text-anchor':'middle',class:'svg-axislabel'});
  const layers=svg('g',{class:'series-root'},s),labelItems=[];
+ // A reference mean is the plotted default. Hover/focus expands actual source
+ // markers; click/tap pins the expansion until deselected. Original results
+ // beyond the current axes remain in the mean's tooltip; never change bounds.
+ let expansion=null,expandedPoint=null,pinnedPoint=null,closeTimer;
+ function closeExpansion(){clearTimeout(closeTimer);expansion?.remove();expansion=null;expandedPoint=null;pinnedPoint=null;hideTip();clearSeries(s)}
+ function leaveExpansion(){clearTimeout(closeTimer);if(!pinnedPoint)closeTimer=setTimeout(()=>{if(s.isConnected)closeExpansion()},450)}
+ function reveal(p,id,event){
+  clearTimeout(closeTimer);if(expandedPoint!==p){
+   expansion?.remove();expandedPoint=p;expansion=svg('g',{class:'reference-expanded','data-reference-variant':variantKey(p)},s);
+   const x=xp(p.cost),y=yp(p.score),col=pointColor(p,lo,hi);
+   for(const m of p.members){
+    if(m.cost<bounds.xmin||m.cost>bounds.xmax||m.score<bounds.ymin||m.score>bounds.ymax)continue;
+    const mx=xp(m.cost),my=yp(m.score),shape=vendorShape(m.provider),r=mobile?5:4.8;
+    svg('line',{x1:x,y1:y,x2:mx,y2:my,stroke:col,'stroke-dasharray':'3 3','stroke-opacity':.75,'pointer-events':'none'},expansion);
+    const attrs={fill:'var(--plot)',stroke:col,'stroke-width':2,class:'reference-member',tabindex:0,role:'button','aria-label':m.model+' '+m.effort+', '+m.harness+': '+fmt(m.score)+'%, '+money(m.cost)};
+    const child=shape==='circle'?svg('circle',{cx:mx,cy:my,r,...attrs},expansion):svg('path',{d:markerPath(shape,mx,my,r),...attrs},expansion);
+    const hit=svg('circle',{cx:mx,cy:my,r:mobile?11:9,fill:'transparent',class:'reference-member-hit'},expansion);
+    for(const target of [child,hit]){
+     target.addEventListener('mouseenter',e=>{clearTimeout(closeTimer);showTip(m,e)});target.addEventListener('focus',e=>{clearTimeout(closeTimer);showTip(m,e)});
+     target.addEventListener('mousemove',moveTip);target.addEventListener('mouseleave',leaveExpansion);target.addEventListener('blur',leaveExpansion);
+     target.addEventListener('click',e=>{e.stopPropagation();pinnedPoint=p;clearTimeout(closeTimer);showTip(m,e)});
+    }
+   }
+  }
+  showSeries(s,id);showTip(p,event)
+ }
+ s.addEventListener('click',e=>{if(!e.target.closest('.reference-average,.point-hit,.reference-expanded'))closeExpansion()});
+ s.addEventListener('keydown',e=>{if(e.key==='Escape')closeExpansion()});
  for(const [id,series] of groups){
   const ordered=orderedEfforts(series);const p0=series[0];
   const family=svg('g',{'data-series':id,class:'model-series'},layers);
   const col=baseColor(p0);family.style.color=col;
   if(ordered.length>1)svg('path',{d:ordered.map((p,i)=>(i?'L':'M')+xp(p.cost).toFixed(2)+','+yp(p.score).toFixed(2)).join(' '),class:'effort-connector',stroke:col,...(p0.reference?{'stroke-dasharray':'3 4'}:{})},family);
   for(const p of series){const x=xp(p.cost),y=yp(p.score),col=pointColor(p,lo,hi),shape=vendorShape(p.provider);
-    const radius=mobile?5:4.8,isFront=front.has(p),isSweet=sweet.has(p),memberClass=(isFront?' frontier-member':'')+(isSweet?' sweet-member':''),pointClass='svg-point'+memberClass+(p.reference?' reference-point':'');
+    const radius=mobile?5:4.8,isFront=front.has(p),isSweet=sweet.has(p),memberClass=(isFront?' frontier-member':'')+(isSweet?' sweet-member':''),pointClass='svg-point'+memberClass+(p.reference?' reference-point':'')+(p.members?' reference-average':'');
     const d=shape==='circle'?null:markerPath(shape,x,y,radius);
     const hit=svg('circle',{cx:x,cy:y,r:mobile?10:8,fill:'transparent',class:'point-hit'+memberClass,'aria-hidden':'true'},family);
     const attrs={fill:p.reference?'none':col,stroke:p.reference?col:'var(--plot)',...(p.reference?{style:'stroke:'+col+';fill:none'}:{}),'stroke-width':p.reference?2:.8,class:pointClass,tabindex:0,role:'button','aria-label':`${p.model} ${p.effort}: score ${p.score}, cost ${p.cost}${p.reference?', '+referenceLabel(p):''}`};
     const dot=d?svg('path',{d,...attrs},family):svg('circle',{cx:x,cy:y,r:radius,...attrs},family);
-    for(const target of [dot,hit]){bindHighlight(target,e=>{showSeries(s,id);showTip(p,e)},()=>{clearSeries(s);hideTip()});target.addEventListener('mousemove',moveTip)}
+    for(const target of [dot,hit]){
+     if(p.members){
+      const activate=e=>{if(pinnedPoint&&pinnedPoint!==p)return;reveal(p,id,e)};
+      bindHighlight(target,activate,leaveExpansion);
+      const toggle=e=>{e.stopPropagation();if(pinnedPoint===p){closeExpansion();return}pinnedPoint=p;reveal(p,id,e)};
+      target.addEventListener('click',toggle);target.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();toggle(e)}});
+     }else{bindHighlight(target,e=>{showSeries(s,id);showTip(p,e)},()=>{if(!pinnedPoint){clearSeries(s);hideTip()}})}
+     target.addEventListener('mousemove',moveTip)
+    }
     if(labelMode==='none'||paretoLabelsOnly&&!front.has(p)||chart().agent_index&&representatives.get(variantKey(p))!==p)continue;
     const label=p.model+(p.effort&&p.effort!=='default'?' / '+p.effort:'')+(chart().separate_agents&&!chart().agent_index?' · '+p.harness:'');
     const node=txt(family,0,0,label,{class:'svg-label'+memberClass,fill:col,visibility:'hidden'});
@@ -639,8 +689,8 @@ function graph(points){
  if(chart().separate_agents&&platform==='All'){const agentLegend=makeLegend('agents','Agents');for(const h of [...new Set(points.map(p=>p.harness))].sort()){const e=document.createElement('span');e.className='legend-item';e.textContent=h;e.tabIndex=0;e.setAttribute('role','button');e.setAttribute('aria-label','Highlight agent '+h);bindLegend(s,e,'agent:'+h,{kind:'series',ids:[...groups].filter(([,ps])=>ps[0].harness===h).map(([id])=>id)});agentLegend.append(e)}}
  const modelLegend=makeLegend('models','Models'),modelGroups=new Map();
  for(const [id,series] of groups){const k=chart().agent_index?key(series[0]):id;let entry=modelGroups.get(k);if(!entry)modelGroups.set(k,entry={ids:[],points:[]});entry.ids.push(id);entry.points.push(...series);}
- for(const [id,entry] of [...modelGroups].sort((a,b)=>modelCompare(a[1].points[0],b[1].points[0])||a[0].localeCompare(b[0]))){const p=entry.points.find(p=>!p.reference)||entry.points[0],e=document.createElement('span');e.className='legend-item';const sw=document.createElement('i');sw.style.background=p.reference?'transparent':baseColor(p);if(p.reference)sw.style.border='2px solid '+baseColor(p);e.append(sw,document.createTextNode(seriesLabel(p,chart())+(p.discount<1?' −'+fmt((1-p.discount)*100)+'%':'')));
-  const h=[...new Set(entry.points.filter(q=>q.reference).map(q=>q.harness))];
+ for(const [id,entry] of [...modelGroups].sort((a,b)=>modelCompare(a[1].points[0],b[1].points[0])||a[0].localeCompare(b[0]))){const p=entry.points.find(p=>!p.reference)||entry.points[0],e=document.createElement('span');e.className='legend-item';const sw=document.createElementNS($ns,'svg');sw.setAttribute('viewBox','0 0 28 28');const shape=vendorShape(p.provider),attrs={fill:p.reference?'none':baseColor(p),stroke:p.reference?baseColor(p):'none','stroke-width':p.reference?3:0};if(shape==='circle')svg('circle',{cx:14,cy:14,r:8,...attrs},sw);else svg('path',{d:markerPath(shape,14,14,9),...attrs},sw);e.append(sw,document.createTextNode(seriesLabel(p,chart())+(p.discount<1?' −'+fmt((1-p.discount)*100)+'%':'')));
+  const h=[...new Set(rawPoints(entry.points).filter(q=>q.reference).map(q=>q.harness))];
   e.title=[pointPriceNote(p),chart().agent_index?(entry.points.some(q=>!q.reference)?'Native: '+platform:'')+(h.length?' · Reference from '+h.join(', '):''):''].filter(Boolean).join(' · ');
   e.tabIndex=0;e.setAttribute('role','button');e.setAttribute('aria-label','Highlight '+seriesLabel(p,chart()));bindLegend(s,e,'model:'+id,{kind:'series',ids:entry.ids});modelLegend.append(e)}
  s.relayoutLabels();clearSeries(s);
@@ -657,7 +707,7 @@ function costLabel(c){
  if(c.cost_unit==='USD/full_submission_rounded')return 'Official total run cost (rounded)';
  return 'Estimated cost / task';
 }
-function showTip(p,event){const el=$('tooltip');el.hidden=false;el.innerHTML=`<strong>${chart().private?'🔒 Private · ':''}${esc(p.model)} / ${esc(p.effort)}</strong><small>${esc(p.provider)} · ${esc(p.country||'Unknown')} · ${esc(p.harness||'benchmark reference')}</small>${p.reference?'<small>○ '+esc(referenceLabel(p))+' · original benchmark cost</small>':''}<div>Score <b>${fmt(p.score)}%</b> · ${costLabel(chart())} <b>${money(p.cost)}</b></div><small>${p.trial_count?`${p.trial_count} trials · ${money(p.total_cost_usd)} reported total`:`Estimate factor: ×${fmt(p.discount||1)}`}</small>${p.measurement_version?'<small>Source v'+esc(p.measurement_version)+' · '+esc(p.measurement_snapshot)+(p.measurement_patch_verified?'':' · patch unspecified')+'</small>':''}${pointPriceNote(p)?'<small>'+esc(pointPriceNote(p))+'</small>':''}`;moveTip(event)}
+function showTip(p,event){const el=$('tooltip');el.hidden=false;if(p.members){el.innerHTML=`<strong>${esc(p.model)} / ${esc(p.effort)}</strong><small>${esc(referenceLabel(p))}</small><div>Mean score <b>${fmt(p.score)}%</b> · Mean cost <b>${money(p.cost)}</b></div><small>Arithmetic mean of results from other agents; not a measured ${esc(p.reference_for)} result. Click to pin.</small>${p.members.map(m=>'<small>'+esc(m.harness)+' · '+fmt(m.score)+'% · '+money(m.cost)+(m.cost<bounds.xmin||m.cost>bounds.xmax||m.score<bounds.ymin||m.score>bounds.ymax?' (outside axes)':'')+'</small>').join('')}`;moveTip(event);return}el.innerHTML=`<strong>${chart().private?'🔒 Private · ':''}${esc(p.model)} / ${esc(p.effort)}</strong><small>${esc(p.provider)} · ${esc(p.country||'Unknown')} · ${esc(p.harness||'benchmark reference')}</small>${p.reference?'<small>○ '+esc(referenceLabel(p))+' · original benchmark cost</small>':''}<div>Score <b>${fmt(p.score)}%</b> · ${costLabel(chart())} <b>${money(p.cost)}</b></div><small>${p.trial_count?`${p.trial_count} trials · ${money(p.total_cost_usd)} reported total`:`Estimate factor: ×${fmt(p.discount||1)}`}</small>${p.measurement_version?'<small>Source v'+esc(p.measurement_version)+' · '+esc(p.measurement_snapshot)+(p.measurement_patch_verified?'':' · patch unspecified')+'</small>':''}${pointPriceNote(p)?'<small>'+esc(pointPriceNote(p))+'</small>':''}`;moveTip(event)}
 function moveTip(event){const b=$('tooltip');if(b.hidden)return;const x=event.clientX??innerWidth/2,y=event.clientY??innerHeight/2;b.style.left=Math.max(5,Math.min(innerWidth-b.offsetWidth-5,x+12))+'px';b.style.top=Math.max(5,Math.min(innerHeight-b.offsetHeight-5,y+14))+'px'}
 function hideTip(){$('tooltip').hidden=true}
 function renderCodexControls(){
@@ -666,7 +716,7 @@ function renderCodexControls(){
  route.hidden=platform!=='Codex';
  summary.hidden=platform!=='All'||!codexRunsOnly;
 }
-function renderTables(points){const sorted=[...points].sort((a,b)=>a.cost-b.cost);
+function renderTables(points){const sorted=rawPoints(points).sort((a,b)=>a.cost-b.cost);
  $('rows').replaceChildren(...sorted.map(p=>{const tr=document.createElement('tr');for(const val of [p.provider+' · '+(p.country||'Unknown'),(chart().private?'🔒 ':'')+p.model+' / '+p.effort+(chart().separate_agents?' · '+p.harness:'')+(p.reference?' · Reference':''),fmt(p.score),money(p.cost)]){const td=document.createElement('td');td.textContent=val;tr.append(td)}return tr}));$('table-meta').textContent=points.length+' visible';
  renderCatalog();
 }
@@ -679,9 +729,9 @@ function renderCatalog(){
   if(!promo)promo=info.status||(indexNativeKeys().has(key(m))?'Historical native measurement; current availability unverified':'—');for(const val of [m.provider+' · '+m.country,(platform!=='Codex'&&privateCatalogEntry(m)?'🔒 ':'')+m.model,chart().locked?(chart().models.some(x=>key(x)===key(m))?'🔒 Sign in':'—'):scoredKeys.has(key(m))?(chart().private?'🔒 Scored':'Scored'):refKeys.has(key(m))?'○ Reference only':'No score',price,promo]){const td=document.createElement('td');td.textContent=val;tr.append(td)}return tr}));$('catalog-meta').textContent=models.length+' models'+(platform==='Codex'?' · uncached / cached / output':'');
 }
 function renderContent(){if(!db)return;const c=chart();if(c.locked){renderLockedContent(c);return;}const ps=visible();graph(ps);$('point-count').textContent=`${ps.length} / ${scored().length} scored points visible`;$('axis-summary').textContent=`${money(bounds.xmin)}–${money(bounds.xmax)} (${costScale}) · ${pct(bounds.ymin)}–${pct(bounds.ymax)}%`;renderTables(ps);
- $('cost-axis-label').textContent=`${costLabel(c)} (USD)`;
+ $('cost-axis-label').textContent=`${costLabel(c)} (USD, ${costScale})`;
  $('cost-table-label').textContent=costLabel(c);
- const src=c.cost_basis||'Benchmark task cost';$('platform-note').textContent=c.agent_index?`${ps.filter(p=>!p.reference).length} native / ${ps.filter(p=>p.reference).length} reference points visible. Hollow points use original same-version scores and costs; not ${platform} billing or measurements. ${!scored().some(p=>!p.reference)?'No native result in this version; reference-only viewport, no native Pareto or Sweet Spot. ':''}`+src:platform==='All'?src+' · Each point is the measured model, effort and agent.':platform==='Codex'?'Model-only evaluation, not a Codex harness run. Chart: benchmark USD/task. Catalog: ChatGPT credits per 1M tokens.':(c.cost_unit==='USD/trial'||c.cost_unit==='USD/test')?src:c.cost_unit==='USD/full_submission_rounded'?'Terminal-Bench v4.1: official full-run cost rounded to $100; NOT USD/task. Agent may differ from selected platform.':(platform==='Kiro'?'Kiro credits are model multipliers; plotted task costs use benchmark reference estimates.':platform==='Claude Code'?'Claude Code uses Anthropic models; plotted costs are AA benchmark estimates.':'Benchmark USD/task estimates; only explicitly documented Fusion price adjustments affect plotted costs. Other offers are listed below, not assumed to be task costs.')+' · '+src;
+ const src=c.cost_basis||'Benchmark task cost';$('platform-note').textContent=c.agent_index?`${ps.filter(p=>!p.reference).length} native / ${ps.filter(p=>p.reference).length} reference points visible. Hollow points use same-version scores and costs; multiple other-agent results of the same model/effort are averaged for display. Hover or tap to expand; table/CSV retains original results, not ${platform} billing or measurements. ${!scored().some(p=>!p.reference)?'No native result in this version; reference-only viewport, no native Pareto or Sweet Spot. ':''}`+src:platform==='All'?src+' · Each point is the measured model, effort and agent.':platform==='Codex'?'Model-only evaluation, not a Codex harness run. Chart: benchmark USD/task. Catalog: ChatGPT credits per 1M tokens.':(c.cost_unit==='USD/trial'||c.cost_unit==='USD/test')?src:c.cost_unit==='USD/full_submission_rounded'?'Terminal-Bench v4.1: official full-run cost rounded to $100; NOT USD/task. Agent may differ from selected platform.':(platform==='Kiro'?'Kiro credits are model multipliers; plotted task costs use benchmark reference estimates.':platform==='Claude Code'?'Claude Code uses Anthropic models; plotted costs are AA benchmark estimates.':'Benchmark USD/task estimates; only explicitly documented Fusion price adjustments affect plotted costs. Other offers are listed below, not assumed to be task costs.')+' · '+src;
 }
 function setLockedControls(locked){
  $('chart-card').classList.toggle('locked-chart',locked);
@@ -745,7 +795,7 @@ function svgText(){let root=$('chart-area').querySelector('svg');if(!root)return
  style.textContent=`.label-leader{pointer-events:none}.effort-connector{fill:none;stroke-width:1.6;stroke-opacity:.53}.svg-panel{fill:${plot};stroke:${border}}.svg-grid{stroke:${grid};stroke-width:1}.svg-label{font:${mobileLayout.matches?11:13}px 'Segoe UI',Arial,sans-serif;paint-order:stroke;stroke:${plot};stroke-width:3px;stroke-linejoin:round}.svg-tick{font:15px Arial;fill:${tick}}.svg-axislabel{font:17px Arial;fill:${tick}}.svg-frontier{stroke:#20b2a4;stroke-width:3;stroke-dasharray:8 5;fill:none} .svg-sweet{fill:none;stroke:${sweetColor};stroke-width:4;stroke-linecap:round;stroke-linejoin:round}.svg-point.sweet-member{stroke:${sweetColor};stroke-width:1.8}.sweet-emphasis .svg-frontier{opacity:.65}.sweet-emphasis .effort-connector{opacity:.35}.sweet-emphasis .svg-point:not(.sweet-member),.sweet-emphasis .svg-label:not(.sweet-member),.sweet-emphasis .label-leader:not(.sweet-member){opacity:.55}.sweet-emphasis .svg-point.sweet-member{stroke:${sweetColor};stroke-width:2.4}.sweet-emphasis .svg-label.sweet-member{font-weight:800}.sweet-emphasis .label-leader.sweet-member{stroke-width:1.2;stroke-opacity:1}`;
  copy.insertBefore(style,copy.firstChild);copy.setAttribute('xmlns',$ns);return new XMLSerializer().serializeToString(copy)}
 async function exportFile(){const k=$('export-kind').value,c=chart();if(c.locked)return;if(k.startsWith('original')){let file=db.static_charts?.[c.id]?.[k.split('-')[1]];if(file){const a=document.createElement('a');a.href=file;a.download=file.split('/').pop();document.body.append(a);a.click();a.remove()}return}
- if(k==='view-csv'){const fields=['provider','country','model','effort','score','cost','base_cost','discount','harness','source','reference','reference_for','measurement_version','measurement_snapshot'];if(c.cost_unit)fields.push('cost_unit');if(c.cost_unit==='USD/trial')fields.push('trial_count','total_cost_usd','agent_version');const escCsv=v=>'"'+String(v??'').replaceAll('"','""')+'"';let csv=[fields.join(','),...visible().map(p=>fields.map(f=>escCsv(f==='cost_unit'?c.cost_unit:p[f])).join(','))].join('\r\n');save(new Blob([csv],{type:'text/csv;charset=utf-8'}),c.id+(c.private?'-private':'')+'-visible.csv');return}
+ if(k==='view-csv'){const fields=['provider','country','model','effort','score','cost','base_cost','discount','harness','source','reference','reference_for','measurement_version','measurement_snapshot'];if(c.cost_unit)fields.push('cost_unit');if(c.cost_unit==='USD/trial')fields.push('trial_count','total_cost_usd','agent_version');const escCsv=v=>'"'+String(v??'').replaceAll('"','""')+'"';let csv=[fields.join(','),...rawPoints(visible()).map(p=>fields.map(f=>escCsv(f==='cost_unit'?c.cost_unit:p[f])).join(','))].join('\r\n');save(new Blob([csv],{type:'text/csv;charset=utf-8'}),c.id+(c.private?'-private':'')+'-visible.csv');return}
  const serialized=svgText();if(!serialized)return;if(k==='view-svg'){save(new Blob([serialized],{type:'image/svg+xml'}),c.id+(c.private?'-private':'')+'-visible.svg');return}
  const url=URL.createObjectURL(new Blob([serialized],{type:'image/svg+xml'}));const image=new Image();try{await new Promise((res,rej)=>{image.onload=res;image.onerror=rej;image.src=url});const canvas=document.createElement('canvas');canvas.width=2880;canvas.height=1470;const ctx=canvas.getContext('2d');const bg=getComputedStyle(document.documentElement).getPropertyValue('--plot').trim()||'#fff';ctx.fillStyle=bg;ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(image,0,0,canvas.width,canvas.height);const png=await new Promise(res=>canvas.toBlob(res,'image/png'));if(png)save(png,c.id+(c.private?'-private':'')+'-visible.png')}finally{URL.revokeObjectURL(url)}}
 function syncFullscreenButton(){const active=Boolean(document.fullscreenElement||$('chart-card').classList.contains('fullscreen-fallback'));const button=$('fullscreen-toggle');button.textContent=active?'×':'⛶';button.title=active?'Exit fullscreen':'Enter fullscreen';button.setAttribute('aria-label',button.title);}

@@ -34,7 +34,8 @@ extreme={**reference,'model':'Synthetic Beta','score':99,'cost':100,'base_cost':
 private['catalog'][next(i for i,m in enumerate(private['catalog']) if m['model']=='Synthetic Beta')]['platforms']['Kiro']={'status':'Active'}
 missing={**reference,'model':'Not in Kiro'}
 private['catalog'][next(i for i,m in enumerate(private['catalog']) if m['model']=='Synthetic Alpha')]['platforms']['Kiro']={'status':'Active'}
-aa_chart['points'].extend([reference,native,another,extreme,missing])
+second={**another,'harness':'Other Agent','score':41.6,'cost':0.35,'base_cost':0.35}
+aa_chart['points'].extend([reference,native,another,second,extreme,missing])
 aa2_manifest=next(x for x in data['locked_charts'] if x['benchmark']=='AA Coding Agent Index' and x['version']=='2.0')
 aa2={**aa_chart,**{k:aa2_manifest[k] for k in ('id','version','snapshot')},'points':[{**p,'measurement_version':'2.0'} for p in aa_chart['points'] if p.get('harness')!='Kiro']}
 private['charts'].append(aa2)
@@ -158,7 +159,7 @@ with sync_playwright() as pw:
                 page.locator('#benchmark-picker').select_option('AA Coding Agent Index')
                 assert page.evaluate("""() => {
                   const p=chart().points;
-                  return p.filter(x=>x.model==='Synthetic Alpha').length===2 &&
+                  return p.filter(x=>x.model==='Synthetic Alpha').length===3 &&
                     p.some(x=>x.model==='Synthetic Alpha'&&x.harness==='Kiro'&&!x.reference) &&
                     p.some(x=>x.model==='Synthetic Alpha'&&x.harness==='Codex'&&x.reference&&x.effort==='high') &&
                     !p.some(x=>x.model==='Not in Kiro') &&
@@ -167,6 +168,48 @@ with sync_playwright() as pw:
                 assert page.locator('.reference-point').count()>=1
                 assert page.locator('.reference-point').first.get_attribute('fill')=='none'
                 assert page.locator('.reference-point.frontier-member,.reference-point.sweet-member').count()==0
+                # The individual-agent view averages other-harness results by
+                # exact model/effort, retaining all original measurements.
+                assert page.evaluate("""() => {
+                    const a=viewPoints().find(p=>p.model==='Synthetic Alpha'&&p.effort==='high');
+                    return a.members.length===2 && Math.abs(a.score-41.3)<1e-8 &&
+                        Math.abs(a.cost-0.325)<1e-8 && rawPoints([a]).length===2;
+                }""")
+                avg=page.locator('.reference-average').first
+                assert avg.count()==1
+                assert page.locator('.reference-member').count()==0
+                avg.hover()
+                assert page.locator('.reference-member').count()==2
+                assert 'Mean score' in page.locator('#tooltip').inner_text()
+                avg.click()
+                page.locator('.reference-member-hit').first.hover()
+                assert 'Codex' in page.locator('#tooltip').inner_text()
+                assert page.locator('.reference-member').count()==2
+                page.keyboard.press('Escape')
+                assert page.locator('.reference-member').count()==0
+                if width>780:
+                    page.locator('#fullscreen-toggle').click()
+                    page.wait_for_timeout(300)
+                    geom=page.evaluate("""() => {
+                      const top=e=>e.getBoundingClientRect().top;
+                      const mid=e=>{const r=e.getBoundingClientRect();return r.top+r.height/2};
+                      return {
+                        captions:[top(document.querySelector('.benchmark-field')),top(document.querySelector('.snapshot-field')),top(document.querySelector('.compact-choice legend')),top(document.querySelector('.pareto-choice legend'))],
+                        controls:[mid(document.querySelector('#benchmark-picker')),mid(document.querySelector('input[name=cost-scale]')),mid(document.querySelector('#label-mode')),mid(document.querySelector('#range-mode'))],
+                        axis:[mid(document.querySelector('#cost-axis-label')),mid(document.querySelector('#x-max-value'))],
+                        reset:mid(document.querySelector('#reset-range')),
+                        zero:mid([...document.querySelectorAll('.svg-tick')].find(e=>e.textContent==='$0'))
+                      };
+                    }""")
+                    assert max(geom['captions'])-min(geom['captions'])<4,geom
+                    assert max(geom['controls'])-min(geom['controls'])<4,geom
+                    assert abs(geom['axis'][0]-geom['axis'][1])<4,geom
+                    assert abs(geom['reset']-geom['zero'])<35,geom
+                    page.locator('#fullscreen-toggle').click()
+                    page.wait_for_timeout(200)
+                else:
+                    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth+1')
+
                 assert 'Reference' in page.locator('#rows').inner_text()
                 assert page.evaluate('() => bounds.xmax < 1 && bounds.ymax < 60')
                 assert page.locator('.legend-section').filter(has_text='Agents').count()==0

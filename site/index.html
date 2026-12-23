@@ -5,7 +5,7 @@
   <title>Coding Agent Pareto · Interactive Benchmarks</title>
   <meta name="description" content="Compare coding agent models by benchmark, company, effort and cost with interactive axis filters.">
   <link rel="icon" type="image/svg+xml" href="./pareto-sweet-spot-v4.svg">
-  <link rel="stylesheet" href="./style.css?v=20261223-reference-v2">
+  <link rel="stylesheet" href="./style.css?v=20261223-reference-v3">
 </head>
 <body>
 <header class="site-header">
@@ -44,8 +44,7 @@
           <label class="select-field benchmark-field">Benchmark<select id="benchmark-picker"></select></label>
           <label class="select-field snapshot-field">Version<select id="version-picker"></select></label>
           <button id="mobile-settings" type="button" class="subtle mobile-only" aria-expanded="false" aria-label="Chart settings">Settings</button>
-          <fieldset class="compact-choice"><legend>Cost scale</legend><label><input type="radio" name="cost-scale" value="linear" checked> Linear</label><label><input type="radio" name="cost-scale" value="log"> Log</label></fieldset>
-          <label class="choice-field"><input id="label-mode" type="checkbox" checked> Labels</label>
+          <fieldset class="compact-choice"><legend>Cost scale</legend><label><input type="radio" name="cost-scale" value="linear" checked> Linear</label><label><input type="radio" name="cost-scale" value="log"> Log</label><label class="choice-field"><input id="label-mode" type="checkbox" checked> Labels</label></fieldset>
           <fieldset class="pareto-choice" aria-label="Pareto only"><legend>Pareto Only</legend><label><input id="range-mode" type="checkbox" checked> Axis Range</label><label><input id="point-mode" type="checkbox"> Draw Points</label><label><input id="pareto-labels" type="checkbox"> Labels</label></fieldset>
         </div>
         <div id="codex-run-links" class="agent-run-links" hidden><strong>Codex harness results in All:</strong> <a href="?benchmark=Terminal-Bench+4.1+per+trial&amp;harness=Codex">Terminal-Bench 4.1</a> <a href="?benchmark=AA+Coding+Agent+Index&amp;harness=Codex">AA Coding Agent Index</a></div>
@@ -95,7 +94,7 @@
     </div>
   </div>
 </main>
-<footer><span id="release-version">Build 20261223-reference-v2</span> · Data & historical source files: <a href="https://github.com/ChrisTorng/coding-agent-pareto">GitHub</a> · <a href="https://christorng.idv.tw/">About</a></footer>
-<script src="./app.js?v=20261223-reference-v2" defer></script>
+<footer><span id="release-version">Build 20261223-reference-v3</span> · Data & historical source files: <a href="https://github.com/ChrisTorng/coding-agent-pareto">GitHub</a> · <a href="https://christorng.idv.tw/">About</a></footer>
+<script src="./app.js?v=20261223-reference-v3" defer></script>
 </body>
 </html>

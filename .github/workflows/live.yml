@@ -4,9 +4,6 @@ on:
     workflows: ['pages build and deployment']
     types: [completed]
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths: ['.github/workflows/live.yml']
 permissions:
   contents: read
 jobs:

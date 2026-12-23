@@ -224,7 +224,11 @@ with sync_playwright() as pw:
             page.locator('#benchmark-picker').select_option(data['charts'][0]['benchmark'])
             assert page.locator('#chart-area svg').is_visible()
             assert page.locator('#reset-range').is_enabled()
+            assert page.locator('.axis-y #reset-range').count()==1
             assert page.locator('#export-action').is_enabled()
+            if page.locator('#price-view').count():
+                assert page.locator('#axis-summary ~ #price-control #price-view').count()==1
+                assert page.locator('#chart-legend #price-view').count()==0
             if width>780:
                 models=page.locator('.legend-section').last.locator('.legend-item[role=button]')
                 if models.count()>=2:

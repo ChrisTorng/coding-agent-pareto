@@ -514,7 +514,7 @@ function placeChartLabels(items, plot, mobile, points, focused=false) {
  return placed.map(a=>({...a,end:end(a)}));
 }
 function graph(points){
- const host=$('chart-area');hideTip();host.replaceChildren();
+ const host=$('chart-area');hideTip();host.replaceChildren();$('price-control').replaceChildren();$('price-control').hidden=true;
  if(!points.length){host.innerHTML='<p class="empty">No measured points in this range. References are excluded when Pareto Points Only is enabled. Widen the axes or choose another benchmark.</p>';$('chart-legend').replaceChildren();return}
  const fs=Boolean(document.fullscreenElement||$('chart-card').classList.contains('fullscreen-fallback'));
  const mobile=mobileLayout.matches;
@@ -629,7 +629,7 @@ function graph(points){
   const label=document.createElement('label');label.className='legend-item';label.title='Recalculate costs and frontier for the documented Fusion discount; snapshot preserves original estimates.';label.append(document.createTextNode('Price '));
   const select=document.createElement('select');select.id='price-view';select.setAttribute('aria-label','Promotion price view');
   for(const [value,name] of [['current','Current'],['regular','No promo'],['snapshot','Snapshot']]){const opt=document.createElement('option');opt.value=value;opt.textContent=name;select.append(opt)}
-  select.value=priceView;select.addEventListener('change',()=>{priceView=select.value;rangeReset();renderAll();writeQuery()});label.append(select);legend.append(label);
+  select.value=priceView;select.addEventListener('change',()=>{priceView=select.value;rangeReset();renderAll();writeQuery()});label.append(select);$('price-control').replaceChildren(label);$('price-control').hidden=false;
  }
 }
 function costLabel(c){
@@ -672,7 +672,7 @@ function setLockedControls(locked){
  else syncAxisInputs();
 }
 function renderLockedContent(c){
- hideTip();const host=$('chart-area');host.replaceChildren();
+ hideTip();const host=$('chart-area');host.replaceChildren();$('price-control').replaceChildren();$('price-control').hidden=true;
  const box=document.createElement('div');box.className='locked-message';box.id='locked-message';
  const title=document.createElement('strong');title.textContent='🔒 Sign in to view benchmark data';
  const text=document.createElement('span');text.textContent=platform==='Codex'?'Model-only benchmark values are private. The Codex catalog below uses public OpenAI documentation.':'Scores and costs are private.';

@@ -288,7 +288,7 @@ function rangeReset(){
  // native result, use the reference envelope only to position the viewport,
  // never to create a native frontier. Visibility toggles don't recalculate axes.
  const viewportFront=native.length?native:upperFrontier(base);
- const focus=rangeMode==='pareto'&&viewportFront.length?viewportFront:base;
+ const focus=rangeMode==='pareto'&&viewportFront.length?viewportFront:rawPoints(base);
  const fcost=focus.map(p=>p.cost),fscores=focus.map(p=>p.score);
  const lo=Math.min(...fcost),hi=Math.max(...fcost),ys=Math.min(...fscores),yh=Math.max(...fscores);
  const costSpan=Math.max(hi-lo,hi*.02,.01);const ySpan=Math.max(yh-ys,2);
@@ -824,7 +824,7 @@ function attachEvents(){
  $('export-action').addEventListener('click',exportFile);
  $('fullscreen-toggle').addEventListener('click',fullscreenToggle);
  for(const id of ['settings','legend']){const button=$('mobile-'+id);button.addEventListener('click',()=>{const open=$('chart-card').classList.toggle('mobile-'+id+'-open');button.setAttribute('aria-expanded',String(open))})}
- document.addEventListener('pointerdown',e=>{if(mobileLayout.matches&&!e.target.closest('.svg-point,.point-hit,.frontier-hit,.legend-item')){const s=$('chart-area').querySelector('svg');if(s)clearSeries(s);hideTip()}});
+ document.addEventListener('pointerdown',e=>{if(mobileLayout.matches&&!e.target.closest('.svg-point,.point-hit,.frontier-hit,.legend-item,.reference-expanded')){const s=$('chart-area').querySelector('svg');if(s)clearSeries(s);hideTip()}});
  document.addEventListener('fullscreenchange',()=>{syncFullscreenButton();renderContent()});
  bindAxes();bindSidebar();
  let oldW=0,oldH=0;

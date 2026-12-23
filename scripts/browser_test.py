@@ -187,6 +187,11 @@ with sync_playwright() as pw:
                 assert page.locator('.reference-member').count()==2
                 page.keyboard.press('Escape')
                 assert page.locator('.reference-member').count()==0
+                assert page.evaluate("""() => {
+                  rangeMode='all';rangeReset();
+                  const ok=rawPoints(scored()).every(p=>p.cost>=bounds.xmin&&p.cost<=bounds.xmax&&p.score>=bounds.ymin&&p.score<=bounds.ymax);
+                  rangeMode='pareto';rangeReset();renderContent();return ok;
+                }""")
                 if width>780:
                     page.locator('#fullscreen-toggle').click()
                     page.wait_for_timeout(300)

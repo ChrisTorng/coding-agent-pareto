@@ -18,7 +18,7 @@ for a in ('All','Copilot','Kiro','Claude Code','Codex'):
     assert any(a in c['platforms'] for c in d['charts']+d['locked_charts'])
 for m in d['catalog']:
     if not (codex:=m['platforms'].get('Codex')):continue
-    assert codex['source']=='https://learn.chatgpt.com/docs/models'
+    assert codex['source'] in {'https://learn.chatgpt.com/docs/models','https://help.openai.com/en/articles/11369540-using-codex-with-your-chatgpt-plan'}
     rate=codex.get('rate')
     if rate:
         assert rate['source']=='https://help.openai.com/en/articles/12642688-chatgpt-rate-card-for-plus-pro-and-business'

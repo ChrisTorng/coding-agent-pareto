@@ -357,6 +357,22 @@ with sync_playwright() as pw:
             assert '#20b2a4' in icon and '#ffce65' in icon and 'stroke-dasharray' in icon
             assert page.locator('link[rel=icon]').get_attribute('href')=='./pareto-sweet-spot-v4.svg'
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth+1')
+            # Current platform price-only models remain cataloged on both desktop and mobile,
+            # and can expose precise source-backed rate tiers without becoming plotted points.
+            page.locator('.platform-btn[data-platform=Kiro]').click()
+            row=page.locator('#catalog-rows tr').filter(has_text='Claude Sonnet 5.6')
+            assert row.count()==1 and '×1.3 credits' in row.inner_text()
+            row.locator('summary').click()
+            assert 'Default: ×1.3 Kiro credits' in row.inner_text()
+            page.locator('.platform-btn[data-platform=Copilot]').click()
+            row=page.locator('#catalog-rows tr').filter(has_text='Claude Sonnet 5.6')
+            assert row.count()==1 and '$2 / $10' in row.inner_text()
+            row.locator('summary').click()
+            assert 'Cache read $0.1' in row.inner_text() and 'Cache write' in row.inner_text()
+            page.locator('.platform-btn[data-platform=Codex]').click()
+            row=page.locator('#catalog-rows tr').filter(has_text='GPT-5.6 Luna')
+            assert row.count()==1 and '5 / 0.5 / 30 credits / 1M tokens' in row.inner_text()
+            assert page.evaluate('document.documentElement.scrollWidth <= innerWidth+1')
             assert not errors,errors
             page.close()
     browser.close()

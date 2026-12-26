@@ -712,7 +712,7 @@ function moveTip(event){const b=$('tooltip');if(b.hidden)return;const x=event.cl
 function hideTip(){$('tooltip').hidden=true}
 function renderCodexControls(){
  const route=$('codex-run-links'), summary=$('codex-run-filter');
- $('catalog-heading').textContent=platform==='Codex'?'Codex model catalog':'Selected model catalog';
+ $('catalog-heading').textContent=platform==='All'?'Selected model catalog':platform+' model catalog';
  route.hidden=platform!=='Codex';
  summary.hidden=platform!=='All'||!codexRunsOnly;
 }
@@ -720,13 +720,37 @@ function renderTables(points){const sorted=rawPoints(points).sort((a,b)=>a.cost-
  $('rows').replaceChildren(...sorted.map(p=>{const tr=document.createElement('tr');for(const val of [p.provider+' · '+(p.country||'Unknown'),(chart().private?'🔒 ':'')+p.model+' / '+p.effort+(chart().separate_agents?' · '+p.harness:'')+(p.reference?' · Reference':''),fmt(p.score),money(p.cost)]){const td=document.createElement('td');td.textContent=val;tr.append(td)}return tr}));$('table-meta').textContent=points.length+' visible';
  renderCatalog();
 }
+function rateDetails(r){
+ const result=[];
+ const decimal=v=>Number.isFinite(v)?'$'+Number(v).toLocaleString('en-US',{maximumFractionDigits:6}):'—';
+ if(r.credits_multiplier!=null){
+  result.push('Default: ×'+r.credits_multiplier+' Kiro credits');
+  if(r.long_credits_multiplier!=null)result.push('Above '+fmt(r.context_threshold_tokens/1000)+'K tokens: ×'+r.long_credits_multiplier);
+ }else if(r.input!=null&&r.output!=null){
+  const tiers=r.rate_tiers?.length?r.rate_tiers:[r];
+  for(const t of tiers){
+   const val=(k,alt)=>t[k]??t[alt];
+   const term=(t.tier||'Default')+(t.threshold&&t.threshold!=='Not applicable'?' ('+t.threshold+')':'');
+   const fields=[['Input',val('input','input_usd_per_m')],['Cache read',val('cached_input','cached_input_usd_per_m')],['Cache write (5m where applicable)',t.cache_write??t.cache_write_5m??t.cache_write_5m_usd_per_m],['Output',val('output','output_usd_per_m')]];
+   if(t.cache_write_1h_usd_per_m!=null)fields.splice(3,0,['1h cache write',t.cache_write_1h_usd_per_m]);
+   result.push(term+' · '+fields.map(([label,v])=>label+' '+decimal(v)).join(' / ')+' USD / 1M tokens');
+  }
+ }return result;
+}
+function catalogRateCell(td,summary,r){
+ const lines=rateDetails(r);if(!lines.length){td.textContent=summary;return}
+ const details=document.createElement('details'),caption=document.createElement('summary');caption.textContent=summary;caption.title=lines.join('\n');details.append(caption);
+ for(const line of lines){const item=document.createElement('small');item.textContent=line;item.style.display='block';details.append(item)}
+ td.append(details);
+}
 function renderCatalog(){
  const scoredKeys=new Set(chart().points.filter(p=>!p.reference).map(key)),refKeys=new Set(chart().points.filter(p=>p.reference).map(key));
- const models=(platform==='Codex'?db.catalog.filter(m=>m.platforms?.Codex):platform==='Kiro'&&!chart().locked?db.catalog.filter(m=>eligibleReferenceModel(m,platform)||chosen.has(key(m))&&indexNativeKeys().has(key(m))):catalogs().filter(m=>chosen.has(key(m)))).sort((a,b)=>a.provider.localeCompare(b.provider)||a.model.localeCompare(b.model));
+ const selectedKeys=new Set(catalogs().filter(m=>chosen.has(key(m))).map(key));
+ const models=(platform==='All'?db.catalog.filter(m=>selectedKeys.has(key(m))):db.catalog.filter(m=>eligibleReferenceModel(m,platform)||selectedKeys.has(key(m))||platform==='Codex'&&m.platforms?.Codex)).sort((a,b)=>a.provider.localeCompare(b.provider)||a.model.localeCompare(b.model));
  $('catalog-rows').replaceChildren(...models.map(m=>{const tr=document.createElement('tr'),info=m.platforms[platform]||{},r=info.rate||{};
   let price=platform==='Codex'?[r.credit_input,r.credit_cached_input,r.credit_output].map(x=>Number.isFinite(x)?fmt(x):'—').join(' / ')+' credits / 1M tokens':r.credits_multiplier!=null?'×'+r.credits_multiplier+' credits':r.input!=null&&r.output!=null?money(r.input)+' / '+money(r.output):'—';let promo=(r.promo_end?'until '+r.promo_end:'')+(r.tier==='promotional'?' · Promo':'');
   const offer=promotionFor(m.model);if(offer){promo=priceTerms(offer);const rates=offer.rates?.[m.model];if(rates){const active=promoState(offer)==='active';price=rateText(active?rates.promotional:rates.regular)+' (input/cache/output)'}}
-  if(!promo)promo=info.status||(indexNativeKeys().has(key(m))?'Historical native measurement; current availability unverified':'—');for(const val of [m.provider+' · '+m.country,(platform!=='Codex'&&privateCatalogEntry(m)?'🔒 ':'')+m.model,chart().locked?(chart().models.some(x=>key(x)===key(m))?'🔒 Sign in':'—'):scoredKeys.has(key(m))?(chart().private?'🔒 Scored':'Scored'):refKeys.has(key(m))?'○ Reference only':'No score',price,promo]){const td=document.createElement('td');td.textContent=val;tr.append(td)}return tr}));$('catalog-meta').textContent=models.length+' models'+(platform==='Codex'?' · uncached / cached / output':'');
+  if(!promo)promo=info.status||(indexNativeKeys().has(key(m))?'Historical native measurement; current availability unverified':'—');let column=0;for(const val of [m.provider+' · '+m.country,(platform!=='Codex'&&privateCatalogEntry(m)?'🔒 ':'')+m.model,chart().locked?(chart().models.some(x=>key(x)===key(m))?'🔒 Sign in':'—'):scoredKeys.has(key(m))?(chart().private?'🔒 Scored':'Scored'):refKeys.has(key(m))?'○ Reference only':'No score',price,promo]){const td=document.createElement('td');if(column===3)catalogRateCell(td,val,r);else td.textContent=val;column++;tr.append(td)}return tr}));$('catalog-meta').textContent=models.length+' models'+(platform==='Codex'?' · uncached / cached / output':'');
 }
 function renderContent(){if(!db)return;const c=chart();if(c.locked){renderLockedContent(c);return;}const ps=visible();graph(ps);$('point-count').textContent=`${ps.length} / ${scored().length} scored points visible`;$('axis-summary').textContent=`${money(bounds.xmin)}–${money(bounds.xmax)} (${costScale}) · ${pct(bounds.ymin)}–${pct(bounds.ymax)}%`;renderTables(ps);
  $('cost-axis-label').textContent=`${costLabel(c)} (USD, ${costScale})`;
@@ -751,7 +775,7 @@ function renderLockedContent(c){
  function section(title,items,model){const group=document.createElement('span');group.className='legend-section';const b=document.createElement('b');b.textContent=title;group.append(b);for(const m of items){const e=document.createElement('span');e.className='legend-item locked-legend-item';e.setAttribute('aria-disabled','true');e.title='Sign in to view data';if(model){const sw=document.createElement('i');sw.style.background=baseColor(m);e.append(sw)}else{const sample=document.createElementNS($ns,'svg');sample.setAttribute('viewBox','0 0 28 28');const shape=vendorShape(m.provider);if(shape==='circle')svg('circle',{cx:14,cy:14,r:8,fill:baseColor(m)},sample);else svg('path',{d:markerPath(shape,14,14,9),fill:baseColor(m)},sample);e.append(sample)}e.append(document.createTextNode('🔒 '+(model?m.model:m.provider)));group.append(e)}legend.append(group)}
  if(!codexRunsOnly){section('Vendors',[...new Map(c.models.map(m=>[m.provider,m])).values()].sort(modelCompare),false);section('Models',[...c.models].sort(modelCompare),true);}
  $('point-count').textContent='🔒 Login required';$('axis-summary').textContent='';$('cost-axis-label').textContent='Cost (USD)';$('cost-table-label').textContent='Cost';
- $('rows').replaceChildren();$('catalog-rows').replaceChildren();$('table-meta').textContent='Sign in to view values';$('catalog-meta').textContent='Sign in to view data';if(platform==='Codex')renderCatalog();$('platform-note').textContent=platform==='Codex'?'ChatGPT credits and benchmark USD costs are separate.':'';$('chart-meta').textContent=c.snapshot+' · '+c.label+' · Login required';
+ $('rows').replaceChildren();$('catalog-rows').replaceChildren();$('table-meta').textContent='Sign in to view values';$('catalog-meta').textContent='Sign in to view data';if(platform!=='All')renderCatalog();$('platform-note').textContent=platform==='Codex'?'ChatGPT credits and benchmark USD costs are separate.':platform==='All'?'':'Official platform prices are public; benchmark scores and measured task costs require sign-in.';$('chart-meta').textContent=c.snapshot+' · '+c.label+' · Login required';
 }
 function renderBenchmarkOptions(){
  const benchmarks=[...new Set(charts().map(c=>c.benchmark))];const sel=$('benchmark-picker');sel.replaceChildren();
@@ -832,7 +856,7 @@ function attachEvents(){
  obs.observe($('chart-area'));
 }
 async function main(){try{
- const res=await fetch('./data.json?v=20261220-codex',{cache:'no-store'});if(!res.ok)throw Error('HTTP '+res.status);
+ const res=await fetch('./data.json?v=20261226-rates-v1',{cache:'no-store'});if(!res.ok)throw Error('HTTP '+res.status);
  publicDB=enforceAgentScope(await res.json());db=publicDB;if(!db.catalog?.length||!db.charts?.length)throw Error('Missing catalog data');
  attachEvents();let q=new URLSearchParams(location.search);try{const pending=sessionStorage.getItem('pareto-login-view');if(pending&&!q.size){q=new URLSearchParams(pending);sessionStorage.removeItem('pareto-login-view')}}catch{}
  setupPrivateAccess();
